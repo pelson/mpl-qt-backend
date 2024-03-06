@@ -148,7 +148,7 @@ class MyRenderer(backend_bases.RendererBase):
         bit_size = 4
         b.setsize(int(bbox.width)*int(bbox.height)*bit_size)
         arr = np.frombuffer(b, np.uint32).reshape((int(bbox.height), int(bbox.width)))
-        arr = arr[::-1, :].copy()
+        arr = arr[::1, :].copy()
         return arr
 
     # def restore_region(self, region, bbox=None, xy=None):
@@ -214,6 +214,30 @@ class MyRenderer(backend_bases.RendererBase):
         # qpath = stroker.createStroke(qpath)
         # self.painter.setBrush(QtGui.QColor(*color))
         self.painter.drawPath(qpath)
+
+    def draw_text(
+            self,
+            gc, x, y, s, prop, angle, ismath=False, mtext=None,
+    ):
+        rgb = gc.get_rgb()
+        color = (np.array(rgb) * 255.).astype(np.int64)
+        print('color', rgb, color)
+        y = self._height + y
+        print('xy:', x, y, s)
+        # qfont = QtGui.QFont('Ubuntu', 9)
+        # self.painter.setFont(qfont)
+        self.painter.setPen(
+            QtGui.QPen(
+                QtGui.QColor(*color[:3]),
+                gc.get_linewidth(),
+                QtCore.Qt.SolidLine,
+                QtCore.Qt.FlatCap,
+                QtCore.Qt.MiterJoin,
+            )
+        )
+        self.painter.drawText(int(x), int(y), s)
+
+
 
 import matplotlib.backends.backend_agg
 matplotlib.backends.backend_agg.RendererAgg = MyRenderer
