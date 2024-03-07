@@ -136,6 +136,10 @@ class MyRenderer(backend_bases.RendererBase):
         self.canvas = QtGui.QPixmap(*self.shape)
         print('size:', self.canvas.size())
         self.painter = QtGui.QPainter(self.canvas)
+        self.y_inversion = QtGui.QTransform()
+        self.y_inversion.scale(1., -1.)
+        self.y_inversion.translate(0, -int(self._height))
+        # self.painter.setTransform(y_inversion)
         super().__init__()
 
     def copy_from_bbox(self, bbox):
@@ -148,7 +152,7 @@ class MyRenderer(backend_bases.RendererBase):
         bit_size = 4
         b.setsize(int(bbox.width)*int(bbox.height)*bit_size)
         arr = np.frombuffer(b, np.uint32).reshape((int(bbox.height), int(bbox.width)))
-        arr = arr[::1, :].copy()
+        arr = arr[::, :].copy()
         return arr
 
     # def restore_region(self, region, bbox=None, xy=None):
@@ -177,6 +181,7 @@ class MyRenderer(backend_bases.RendererBase):
         stroker.setWidth(12)
 
         for verts, code in path.iter_segments(transform):
+            verts[1::2] = int(self._height) - verts[1::2]
             if code == path.MOVETO:
                 print('code:', code, verts)
                 # print('re:', repr(verts))
@@ -222,8 +227,14 @@ class MyRenderer(backend_bases.RendererBase):
         rgb = gc.get_rgb()
         color = (np.array(rgb) * 255.).astype(np.int64)
         print('color', rgb, color)
-        y = self._height + y
+
+        # y =  self._height - y
+        y = y + self._height
+
         print('xy:', x, y, s)
+        # self.painter.shear(180)
+        # self.painter.translate(0, -self._height)
+
         # qfont = QtGui.QFont('Ubuntu', 9)
         # self.painter.setFont(qfont)
         self.painter.setPen(
@@ -236,6 +247,9 @@ class MyRenderer(backend_bases.RendererBase):
             )
         )
         self.painter.drawText(int(x), int(y), s)
+        # self.painter.transform().translate(0, 300)
+        # self.painter.shear(180)
+        # self.painter.translate(0, +self._height)
 
 
 
