@@ -140,6 +140,7 @@ class MyRenderer(backend_bases.RendererBase):
         self.y_inversion.scale(1., -1.)
         self.y_inversion.translate(0, -int(self._height))
         # self.painter.setTransform(y_inversion)
+        self.painter.setRenderHint(QtGui.QPainter.Antialiasing, on=True)
         super().__init__()
 
     def copy_from_bbox(self, bbox):
@@ -171,7 +172,7 @@ class MyRenderer(backend_bases.RendererBase):
         print('drawssss!', gc, path)
         # self.painter.drawLine(10, 10, 300, 200)
         qpath = QtGui.QPainterPath()
-        # qpath.setFillRule(QtCore.Qt.WindingFill)
+        qpath.setFillRule(QtCore.Qt.WindingFill)
         # path
         # print(gc)
         lw = gc.get_linewidth()
@@ -206,16 +207,37 @@ class MyRenderer(backend_bases.RendererBase):
                 raise NotImplementedError(f"Code {code} not handled for path")
         
         color = (np.array(rgb) * 255.).astype(np.int64)
+
+        from pprint import pprint
+        # pprint(gc.__dict__)
         print('color', rgb, color)
-        self.painter.setPen(
-            QtGui.QPen(
-                QtGui.QColor(*color[:3]),
-                lw,
-                QtCore.Qt.SolidLine,
-                QtCore.Qt.FlatCap,
-                QtCore.Qt.MiterJoin,
+        if lw > 0.:
+            print('lw:', lw, color)
+            self.painter.setPen(
+                QtGui.QPen(
+                    QtGui.QColor(*color[:3]),
+                    lw,
+                    QtCore.Qt.SolidLine,
+                    QtCore.Qt.FlatCap,
+                    QtCore.Qt.MiterJoin,
+                )
             )
-        )
+        
+        if rgbFace:
+
+            # self.painter.setRenderHint(QtGui.QPainter.Antialiasing, False)
+            print('FILL!', lw, rgbFace)
+            # self.painter.
+            self.painter.setPen(QtCore.Qt.NoPen)
+            print(self.painter.pen())
+            # qpath.closeSubpath()
+            fill_color = (np.array(rgbFace) * 255).astype(np.int64)
+            print('cOl:', fill_color)
+            self.painter.setBrush(
+                QtGui.QBrush(
+                    QtGui.QColor(*fill_color[:3]),
+                )
+            )
         # qpath = stroker.createStroke(qpath)
         # self.painter.setBrush(QtGui.QColor(*color))
         self.painter.drawPath(qpath)
@@ -267,11 +289,18 @@ import matplotlib.pyplot as plt
 # fig_man = backend.new_figure_manager()
 # fig = fig_man.canvas.figure
 fig = plt.figure()
-ax = fig.add_axes([0.1, 0.1, 0.8, 0.8])
+# ax = fig.add_axes([0.1, 0.1, 0.8, 0.8])
+# ax.plot([1, 2, 3, 4], [1, 4, 2, 3])
 
 from matplotlib.lines import Line2D   
-fig.add_artist(Line2D([0.1, 0.1], [0.1, 0.9], color='black', transform=fig.transFigure))
-ax.plot([1, 2, 3, 4], [1, 4, 2, 3])
+fig.add_artist(Line2D([0.1, 0.9], [0.1, 0.9], color='black', transform=fig.transFigure))
+
+
+from matplotlib.patches import Rectangle, Ellipse
+
+fig.add_artist(Rectangle((0.2, 0.25), 0.6, 0.4,
+                         transform=fig.transFigure, facecolor='yellow',
+                         ))
 # ax.relim()
 
 
