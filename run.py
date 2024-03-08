@@ -174,9 +174,6 @@ class MyRenderer(backend_bases.RendererBase):
         qpath = QtGui.QPainterPath()
         qpath.setFillRule(QtCore.Qt.WindingFill)     
         
-        stroker = QtGui.QPainterPathStroker()
-        stroker.setWidth(12)
-
         for verts, code in path.iter_segments(transform):
             verts[1::2] = int(self._height) - verts[1::2]
             if code == path.MOVETO:
@@ -199,6 +196,13 @@ class MyRenderer(backend_bases.RendererBase):
                     QtCore.QPointF(*verts[0:2]),
                     QtCore.QPointF(*verts[2:]),
                 )
+            elif code == path.CURVE4:
+                print(verts)
+                qpath.cubicTo(
+                    QtCore.QPointF(*verts[0:2]),
+                    QtCore.QPointF(*verts[2:4]),
+                    QtCore.QPointF(*verts[4:]),
+                )
             else:
                 raise NotImplementedError(f"Code {code} not handled for path")
         
@@ -215,24 +219,10 @@ class MyRenderer(backend_bases.RendererBase):
                 )
             )
             self.painter.drawPath(qpath)
+            self.painter.setPen(QtCore.Qt.NoPen)
         
         if rgbFace:
-
-            # self.painter.setRenderHint(QtGui.QPainter.Antialiasing, False)
-            print('FILL!', lw, rgbFace)
-            # self.painter.
-            self.painter.setPen(QtCore.Qt.NoPen)
-            
-            print(self.painter.pen())
-            # qpath.closeSubpath()
-            fill_color = (np.array(rgbFace) * 255).astype(np.int64)
-            print('cOl:', fill_color)
-            color = QtGui.QColor()
-            # color.setRgb(*fill_color)
-            # if 0 in fill_color:
-            #     color.setRgb(0, 0, 255)
             color = self._rgb_to_qcolor(rgbFace)
-
             self.painter.setBrush(
                 QtGui.QBrush(
                     color,
@@ -240,8 +230,6 @@ class MyRenderer(backend_bases.RendererBase):
                     # QtGui.QColor(255, 255, 255, 255),
                 )
             )
-            # qpath = stroker.createStroke(qpath)
-            # self.painter.setBrush(QtGui.QColor(*color))
             self.painter.drawPath(qpath)
             self.painter.setBrush(QtCore.Qt.NoBrush)
 
@@ -255,22 +243,13 @@ class MyRenderer(backend_bases.RendererBase):
             self,
             gc, x, y, s, prop, angle, ismath=False, mtext=None,
     ):
-        rgb = gc.get_rgb()
-        color = (np.array(rgb) * 255.).astype(np.int64)
-        print('color', rgb, color)
-
-        # y =  self._height - y
+        color = self._rgb_to_qcolor(gc.get_rgb())
         y = y + self._height
-
-        print('xy:', x, y, s)
-        # self.painter.shear(180)
-        # self.painter.translate(0, -self._height)
-
         # qfont = QtGui.QFont('Ubuntu', 9)
         # self.painter.setFont(qfont)
         self.painter.setPen(
             QtGui.QPen(
-                QtGui.QColor(*color[:3]),
+                color,
                 gc.get_linewidth(),
                 QtCore.Qt.SolidLine,
                 QtCore.Qt.FlatCap,
@@ -278,10 +257,6 @@ class MyRenderer(backend_bases.RendererBase):
             )
         )
         self.painter.drawText(int(x), int(y), s)
-        # self.painter.transform().translate(0, 300)
-        # self.painter.shear(180)
-        # self.painter.translate(0, +self._height)
-
 
 
 import matplotlib.backends.backend_agg
@@ -308,9 +283,15 @@ fig.add_artist(Line2D([0.1, 0.9], [0.1, 0.9], color='pink', transform=fig.transF
 from matplotlib.patches import Rectangle, Ellipse
 
 fig.add_artist(Rectangle((0.2, 0.25), 0.6, 0.4,
-                         transform=fig.transFigure, facecolor='yellow', alpha=0.5,
+                         transform=fig.transFigure, facecolor='yellow', alpha=0.5, edgecolor='none', linewidth=0,
                          ))
-# ax.relim()
+
+
+ellipse = Ellipse(xy=(0.2, 0.4), width=0.36, height=0.12, 
+                        edgecolor='r', fc='coral', alpha=0.2, lw=2, transform=ax.transAxes)
+ax.add_patch(ellipse)
+
+fig.suptitle('Look! A QPainter drawn figure... no Agg here')
 
 
 if True:
