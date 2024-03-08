@@ -165,6 +165,7 @@ class MyRenderer(backend_bases.RendererBase):
         # self.painter.end()
 
     def clear(self):
+        self.painter.eraseRect(0, 0, int(self._width), int(self._height))
         pass
         # self.painter.end()
 
