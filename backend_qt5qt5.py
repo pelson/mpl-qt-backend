@@ -170,7 +170,7 @@ class MyRenderer(backend_bases.RendererBase):
         # self.painter.end()
 
     def draw_path(self, gc, path, transform, rgbFace=None):
-        print('drawssss!', gc, path)
+        # print('drawssss!', gc, path)
         # self.painter.drawLine(10, 10, 300, 200)
         qpath = QtGui.QPainterPath()
         qpath.setFillRule(QtCore.Qt.WindingFill)     
@@ -178,11 +178,11 @@ class MyRenderer(backend_bases.RendererBase):
         for verts, code in path.iter_segments(transform):
             verts[1::2] = int(self._height) - verts[1::2]
             if code == path.MOVETO:
-                print('code:', code, verts)
+                # print('code:', code, verts)
                 # print('re:', repr(verts))
                 qpath.moveTo(*verts)
             elif code == path.LINETO:
-                print('code:', code, verts)
+                # print('code:', code, verts)
                 qpath.lineTo(*verts)
             elif code == path.CLOSEPOLY:
                 # qpath.lineTo(*verts)
@@ -198,7 +198,7 @@ class MyRenderer(backend_bases.RendererBase):
                     QtCore.QPointF(*verts[2:]),
                 )
             elif code == path.CURVE4:
-                print(verts)
+                # print(verts)
                 qpath.cubicTo(
                     QtCore.QPointF(*verts[0:2]),
                     QtCore.QPointF(*verts[2:4]),
@@ -262,86 +262,4 @@ class MyRenderer(backend_bases.RendererBase):
 
 import matplotlib.backends.backend_agg
 matplotlib.backends.backend_agg.RendererAgg = MyRenderer
-
-
-
-matplotlib.use('qt5agg')
-# Now you can use this backend with pyplot
-import matplotlib.pyplot as plt
-
-# plt.
-# backend = MyBackend()
-# fig_man = backend.new_figure_manager()
-# fig = fig_man.canvas.figure
-fig = plt.figure()
-ax = fig.add_axes([0.1, 0.1, 0.8, 0.8])
-ax.plot([1, 2, 3, 4], [1, 4, 2, 3])
-
-from matplotlib.lines import Line2D   
-fig.add_artist(Line2D([0.1, 0.9], [0.1, 0.9], color='pink', transform=fig.transFigure, lw=4))
-
-
-from matplotlib.patches import Rectangle, Ellipse
-
-fig.add_artist(Rectangle((0.2, 0.25), 0.6, 0.4,
-                         transform=fig.transFigure, facecolor='yellow', alpha=0.5, edgecolor='none', linewidth=0,
-                         ))
-
-
-ellipse = Ellipse(xy=(0.2, 0.4), width=0.36, height=0.12, 
-                        edgecolor='r', fc='coral', alpha=0.2, lw=2, transform=ax.transAxes)
-ax.add_patch(ellipse)
-
-fig.suptitle('Look! A QPainter drawn figure... no Agg here')
-
-
-if True:
-    # fig_man.canvas.draw()
-    # fig_man.show()
-    # fig_man.start_main_loop()
-    plt.show()
-else:
-
-    import sys
-    from PyQt5.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QWidget
-
-    class MainWindow(QMainWindow):
-        def __init__(self, fig_man):
-            super().__init__()
-
-            # Store the figure manager instance
-            self.fig_man = fig_man
-
-            # Create a central widget to hold the figure canvas
-            central_widget = QWidget()
-            self.setCentralWidget(central_widget)
-
-            # Create a layout for the central widget
-            layout = QVBoxLayout(central_widget)
-
-            # Create a canvas for the figure using your custom backend
-            canvas = fig_man.canvas
-
-            # Add the canvas to the layout
-            layout.addWidget(canvas)
-
-            # Optionally, perform any setup or configuration for the figure
-            # For example, you can call fig_man.draw() to draw the figure
-
-
-    if __name__ == "__main__":
-        # Create a Qt application
-        app = QApplication(sys.argv)
-
-        # Create and show the main window
-        window = MainWindow(fig_man)
-        window.show()
-
-        # Draw the figure
-        fig_man.canvas.draw()
-
-        window.show()
-
-        # Start the Qt event loop
-        sys.exit(app.exec_())
 

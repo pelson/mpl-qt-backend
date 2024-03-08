@@ -1,0 +1,53 @@
+import time
+import matplotlib
+import backend_qt5qt5 as _
+
+
+matplotlib.use('qt5agg')
+# Now you can use this backend with pyplot
+import matplotlib.pyplot as plt
+
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib.animation as animation
+
+fig, ax = plt.subplots()
+
+x = np.arange(0, 2*np.pi, 0.01)
+line, = ax.plot(x, np.sin(x))
+
+import collections
+call_times = collections.deque()
+
+text = matplotlib.text.Text(
+    0.5, 0.01, '', transform=fig.transFigure,
+)
+fig.add_artist(text)
+
+
+plt.title('Foo $E=mc^2$', fontsize=15, weight="bold")
+def animate(i):
+    now = time.monotonic()
+    call_times.append(time.monotonic())
+    sample_length = 3
+    while (now - call_times[0]) > sample_length:
+        call_times.popleft()
+    n = len(call_times)
+    # print('FPS: ', n / sample_length, f'({n} samples)')
+    text.set_text(f'FPS: {n/sample_length:.1f} ({n} samples)')
+
+    line.set_ydata(np.sin(x + i/10.0))  # update the data
+    return line, text
+
+
+
+
+
+# Init only required for blitting to give a clean slate.
+def init():
+    line.set_ydata(np.ma.array(x, mask=True))
+    return line,
+
+ani = animation.FuncAnimation(fig, animate, np.arange(1, 360), init_func=init,
+                              interval=1, blit=False)
+plt.show()
