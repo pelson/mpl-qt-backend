@@ -222,7 +222,7 @@ class MyRenderer(backend_bases.RendererBase):
             self.painter.drawPath(qpath)
             self.painter.setPen(QtCore.Qt.NoPen)
         
-        if rgbFace:
+        if rgbFace is not None:
             color = self._rgb_to_qcolor(rgbFace)
             self.painter.setBrush(
                 QtGui.QBrush(
