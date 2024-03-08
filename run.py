@@ -172,11 +172,7 @@ class MyRenderer(backend_bases.RendererBase):
         print('drawssss!', gc, path)
         # self.painter.drawLine(10, 10, 300, 200)
         qpath = QtGui.QPainterPath()
-        qpath.setFillRule(QtCore.Qt.WindingFill)
-        # path
-        # print(gc)
-        lw = gc.get_linewidth()
-        rgb = gc.get_rgb()
+        qpath.setFillRule(QtCore.Qt.WindingFill)     
         
         stroker = QtGui.QPainterPathStroker()
         stroker.setWidth(12)
@@ -198,7 +194,7 @@ class MyRenderer(backend_bases.RendererBase):
                 pass
             elif code == path.CURVE3:
                 # 2 verts. TODO
-                print('v:', verts)
+                # print('v:', verts)
                 qpath.quadTo(
                     QtCore.QPointF(*verts[0:2]),
                     QtCore.QPointF(*verts[2:]),
@@ -206,22 +202,19 @@ class MyRenderer(backend_bases.RendererBase):
             else:
                 raise NotImplementedError(f"Code {code} not handled for path")
         
-        color = (np.array(rgb) * 255.).astype(np.int64)
-
-        from pprint import pprint
-        # pprint(gc.__dict__)
-        print('color', rgb, color)
+        lw = gc.get_linewidth()
         if lw > 0.:
-            print('lw:', lw, color)
+            color = self._rgb_to_qcolor(gc.get_rgb())
             self.painter.setPen(
                 QtGui.QPen(
-                    QtGui.QColor(*color[:3]),
+                    QtGui.QColor(color),
                     lw,
                     QtCore.Qt.SolidLine,
                     QtCore.Qt.FlatCap,
                     QtCore.Qt.MiterJoin,
                 )
             )
+            self.painter.drawPath(qpath)
         
         if rgbFace:
 
@@ -229,18 +222,34 @@ class MyRenderer(backend_bases.RendererBase):
             print('FILL!', lw, rgbFace)
             # self.painter.
             self.painter.setPen(QtCore.Qt.NoPen)
+            
             print(self.painter.pen())
             # qpath.closeSubpath()
             fill_color = (np.array(rgbFace) * 255).astype(np.int64)
             print('cOl:', fill_color)
+            color = QtGui.QColor()
+            # color.setRgb(*fill_color)
+            # if 0 in fill_color:
+            #     color.setRgb(0, 0, 255)
+            color = self._rgb_to_qcolor(rgbFace)
+
             self.painter.setBrush(
                 QtGui.QBrush(
-                    QtGui.QColor(*fill_color[:3]),
+                    color,
+                    # QtCore.Qt.SolidColor,
+                    # QtGui.QColor(255, 255, 255, 255),
                 )
             )
-        # qpath = stroker.createStroke(qpath)
-        # self.painter.setBrush(QtGui.QColor(*color))
-        self.painter.drawPath(qpath)
+            # qpath = stroker.createStroke(qpath)
+            # self.painter.setBrush(QtGui.QColor(*color))
+            self.painter.drawPath(qpath)
+            self.painter.setBrush(QtCore.Qt.NoBrush)
+
+    def _rgb_to_qcolor(self, rgba):
+        # Not clear why, but RGB in QColor is in BGR (despite the method name).
+        # I can't find any literature why this would be the case though :(
+        bgra = tuple(rgba[2::-1]) + (rgba[3], )
+        return QtGui.QColor.fromRgbF(*bgra)
 
     def draw_text(
             self,
@@ -289,17 +298,17 @@ import matplotlib.pyplot as plt
 # fig_man = backend.new_figure_manager()
 # fig = fig_man.canvas.figure
 fig = plt.figure()
-# ax = fig.add_axes([0.1, 0.1, 0.8, 0.8])
-# ax.plot([1, 2, 3, 4], [1, 4, 2, 3])
+ax = fig.add_axes([0.1, 0.1, 0.8, 0.8])
+ax.plot([1, 2, 3, 4], [1, 4, 2, 3])
 
 from matplotlib.lines import Line2D   
-fig.add_artist(Line2D([0.1, 0.9], [0.1, 0.9], color='black', transform=fig.transFigure))
+fig.add_artist(Line2D([0.1, 0.9], [0.1, 0.9], color='pink', transform=fig.transFigure, lw=4))
 
 
 from matplotlib.patches import Rectangle, Ellipse
 
 fig.add_artist(Rectangle((0.2, 0.25), 0.6, 0.4,
-                         transform=fig.transFigure, facecolor='yellow',
+                         transform=fig.transFigure, facecolor='yellow', alpha=0.5,
                          ))
 # ax.relim()
 
