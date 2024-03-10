@@ -134,14 +134,17 @@ class MyRenderer(backend_bases.RendererBase):
         self._width = width
         self.shape = (int(width), int(height)) 
         self.canvas = QtGui.QPixmap(*self.shape)
-        print('size:', self.canvas.size())
         self.painter = QtGui.QPainter(self.canvas)
         self.y_inversion = QtGui.QTransform()
         self.y_inversion.scale(1., -1.)
         self.y_inversion.translate(0, -int(self._height))
-        # self.painter.setTransform(y_inversion)
         self.painter.setRenderHint(QtGui.QPainter.Antialiasing, on=True)
         super().__init__()
+
+    def __del__(self):
+        # Make sure we clear self.painter properly.
+        self.painter.end()
+        self.painter = self.canvas = None
 
     def copy_from_bbox(self, bbox):
         bounds = int(bbox.x0), int(bbox.y0), int(bbox.width), int(bbox.height)
@@ -159,10 +162,6 @@ class MyRenderer(backend_bases.RendererBase):
     # def restore_region(self, region, bbox=None, xy=None):
     #     renderer = self.get_renderer()
     #     return renderer.restore_region(region, bbox, xy)
-
-    def draw(self):
-        super().draw()
-        # self.painter.end()
 
     def clear(self):
         self.painter.eraseRect(0, 0, int(self._width), int(self._height))
