@@ -205,12 +205,34 @@ class MyRenderer(backend_bases.RendererBase):
                 raise NotImplementedError(f"Code {code} not handled for path")
         return qpath
 
+    def setup_clipping(self, gc):
+        clip_path, clip_p_transform = gc.get_clip_path()
+        clip_rect = gc.get_clip_rectangle()
+        if clip_rect is not None and clip_path is not None:
+            clip_rect = None
+            # TODO: Warn that we have both a rect and a path, and we can't do both.
+
+        if clip_path is not None:
+            qpth = self._q_painter_path(clip_path, clip_p_transform)
+            self.painter.setClipPath(qpth)
+        elif clip_rect is not None:
+            c_x = clip_rect.x0
+            c_y = clip_rect.y0
+            c_width = clip_rect.width
+            c_height = clip_rect.height
+            self.painter.setClipRect(
+                QtCore.QRectF(c_x, c_y, c_width, c_height),
+            )
+        # User must remember to disable clipping again after drawing.
+
     def draw_path(self, gc, path, transform, rgbFace=None):
         # print('drawssss!', gc, path)
         # self.painter.drawLine(10, 10, 300, 200)
         
         qpath = self._q_painter_path(path, transform)
         qpath.setFillRule(QtCore.Qt.WindingFill)
+
+        self.setup_clipping(gc)
 
         lw = gc.get_linewidth()
         if lw > 0.:
@@ -238,6 +260,8 @@ class MyRenderer(backend_bases.RendererBase):
             )
             self.painter.drawPath(qpath)
             self.painter.setBrush(QtCore.Qt.NoBrush)
+        
+        self.painter.setClipping(False)
 
     def _rgb_to_qcolor(self, rgba):
         # Not clear why, but RGB in QColor is in BGR (despite the method name).
@@ -277,10 +301,7 @@ class MyRenderer(backend_bases.RendererBase):
         qimg = qimg.mirrored(horizontal=False, vertical=True)
         y = self._height - height - 0 - y
         domain = QtCore.QRectF(x, y, width, height)
-        clip_path, clip_p_transform = gc.get_clip_path()
-        qpth = self._q_painter_path(clip_path, clip_p_transform)
-        self.painter.setClipping(True)
-        self.painter.setClipPath(qpth)
+        self.setup_clipping(gc)
         self.painter.drawImage(domain, qimg)
         self.painter.setClipping(False)
 
