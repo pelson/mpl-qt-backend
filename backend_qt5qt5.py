@@ -16,6 +16,7 @@ from matplotlib import backends
 
 from matplotlib.backends.backend_qt5 import _BackendQT5
 from matplotlib.backends.backend_qt import FigureCanvasQT
+from matplotlib.transforms import Affine2DBase
 
 
 class MyFigureCanvas(FigureCanvasQT):
@@ -257,6 +258,29 @@ class MyRenderer(backend_bases.RendererBase):
             )
         )
         self.painter.drawText(int(x), int(y), s)
+
+    def draw_image(
+            self,
+            gc,
+            x, y,
+            im,
+            transform=None,
+    ) -> None:
+        height, width = im.shape[:2]
+        qimg = QtGui.QImage(im, width, height, QtGui.QImage.Format_ARGB32)
+        assert not qimg.isNull()
+        qimg = qimg.mirrored(horizontal=False, vertical=True)
+        y = self._height - height - 0 - y
+        domain = QtCore.QRectF(x, y, width, height)
+        self.painter.drawImage(domain, qimg)
+
+        # print('CLIP:', gc.get_clip_path())
+
+        from pathlib import Path
+        # qimg = QtGui.QImage(str(Path(__file__).parent / 'austronaut.jpg'))
+        # assert not qimg.isNull()
+        # self.painter.drawImage(0, 0, qimg)
+        # return super().draw_image(gc, x, y, im, transform)
 
 
 import matplotlib.backends.backend_agg
