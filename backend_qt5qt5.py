@@ -169,11 +169,8 @@ class MyRenderer(backend_bases.RendererBase):
         pass
         # self.painter.end()
 
-    def draw_path(self, gc, path, transform, rgbFace=None):
-        # print('drawssss!', gc, path)
-        # self.painter.drawLine(10, 10, 300, 200)
+    def _q_painter_path(self, path, transform):
         qpath = QtGui.QPainterPath()
-        qpath.setFillRule(QtCore.Qt.WindingFill)     
         
         for verts, code in path.iter_segments(transform):
             verts[1::2] = int(self._height) - verts[1::2]
@@ -198,7 +195,7 @@ class MyRenderer(backend_bases.RendererBase):
                     QtCore.QPointF(*verts[2:]),
                 )
             elif code == path.CURVE4:
-                # print(verts)
+                # print('VERTS:', verts)
                 qpath.cubicTo(
                     QtCore.QPointF(*verts[0:2]),
                     QtCore.QPointF(*verts[2:4]),
@@ -206,7 +203,15 @@ class MyRenderer(backend_bases.RendererBase):
                 )
             else:
                 raise NotImplementedError(f"Code {code} not handled for path")
+        return qpath
+
+    def draw_path(self, gc, path, transform, rgbFace=None):
+        # print('drawssss!', gc, path)
+        # self.painter.drawLine(10, 10, 300, 200)
         
+        qpath = self._q_painter_path(path, transform)
+        qpath.setFillRule(QtCore.Qt.WindingFill)
+
         lw = gc.get_linewidth()
         if lw > 0.:
             color = self._rgb_to_qcolor(gc.get_rgb())
@@ -272,15 +277,12 @@ class MyRenderer(backend_bases.RendererBase):
         qimg = qimg.mirrored(horizontal=False, vertical=True)
         y = self._height - height - 0 - y
         domain = QtCore.QRectF(x, y, width, height)
+        clip_path, clip_p_transform = gc.get_clip_path()
+        qpth = self._q_painter_path(clip_path, clip_p_transform)
+        self.painter.setClipping(True)
+        self.painter.setClipPath(qpth)
         self.painter.drawImage(domain, qimg)
-
-        # print('CLIP:', gc.get_clip_path())
-
-        from pathlib import Path
-        # qimg = QtGui.QImage(str(Path(__file__).parent / 'austronaut.jpg'))
-        # assert not qimg.isNull()
-        # self.painter.drawImage(0, 0, qimg)
-        # return super().draw_image(gc, x, y, im, transform)
+        self.painter.setClipping(False)
 
 
 import matplotlib.backends.backend_agg
