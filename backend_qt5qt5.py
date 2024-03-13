@@ -3,12 +3,7 @@ import matplotlib
 import matplotlib.backend_bases as backend_bases
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
-
-
-
-
-
-
+import numpy as np
 
 
 ## FROM https://github.com/matplotlib/matplotlib/blob/main/lib/matplotlib/backends/backend_qt5agg.py
@@ -110,8 +105,6 @@ class MyFigureCanvas(FigureCanvasQT):
 
 # END FROM
 
-
-
 class MyBackend(_BackendQT5):
     def __init__(self):
         self.FigureCanvas = MyFigureCanvas
@@ -125,6 +118,20 @@ class MyBackend(_BackendQT5):
         return manager
 
 from PyQt5 import QtCore, QtGui, QtWidgets, uic
+
+class RegionImage(np.ndarray):
+    def __new__(cls, *, array, bounds):
+        obj = np.asarray(array).view(cls)
+        obj._bounds = bounds
+        return obj
+
+    def __array_finalize__(self, obj):
+        if obj is None: return
+        self._bounds = getattr(obj, '_bounds', None)
+
+    def get_bounds(self):
+        return self._bounds
+
 
 import numpy as np
 from matplotlib.backends.backend_agg import RendererAgg
@@ -148,6 +155,49 @@ class MyRenderer(backend_bases.RendererBase):
         self.painter = self.canvas = None
 
     def copy_from_bbox(self, bbox):
+        fudge = 10
+        fudge = 0
+        width, height = int(bbox.width), int(bbox.height) + fudge
+        bounds = int(bbox.x0), int(bbox.y0) + fudge, width, height
+        # print('Copy:', bounds)
+        arr = self.canvas.copy(*bounds)
+        r = arr.toImage()
+        b = r.bits()
+        assert r.format() == 4  # https://doc.qt.io/qt-6/qimage.html#Format-enum
+        # sip.voidptr must know size to support python buffer interface
+        shape = height, width, 4
+        b.setsize(int(np.prod(shape)))
+        arr = np.frombuffer(b, np.uint8).reshape(shape)
+        region = RegionImage(array=arr.copy(), bounds=bounds)
+        return region
+
+    def restore_region(self, region, bbox=None, xy=None):
+        # region is an image, aquired from copy_from_bounds.
+
+        assert bbox is None and xy is None
+
+        self.painter.fillRect(*region.get_bounds(), QtGui.QBrush(QtCore.Qt.SolidPattern))
+
+        im = region
+
+        height, width = im.shape[:2]
+        qimg = QtGui.QImage(im, width, height, QtGui.QImage.Format_ARGB32)
+        assert not qimg.isNull()
+        x0, y0, _, _ = region.get_bounds()
+    
+        print('BOUNDS', region.get_bounds())
+        qimg = qimg.mirrored(horizontal=False, vertical=False)
+        # y = self._height - height - 0 - y
+        domain = QtCore.QRectF(x0, y0 - self._height - height, width, height)
+        domain = QtCore.QRectF(*region.get_bounds())
+        # self.setup_clipping(gc)
+        self.painter.drawImage(domain, qimg)
+        # self.painter.setClipping(False)
+        return
+
+
+        bbox = region.get_extents()
+        print('t:', type(region)) 
         bounds = int(bbox.x0), int(bbox.y0), int(bbox.width), int(bbox.height)
         arr = self.canvas.copy(*bounds)
         r = arr.toImage()
@@ -159,10 +209,6 @@ class MyRenderer(backend_bases.RendererBase):
         arr = np.frombuffer(b, np.uint32).reshape((int(bbox.height), int(bbox.width)))
         arr = arr[::, :].copy()
         return arr
-
-    # def restore_region(self, region, bbox=None, xy=None):
-    #     renderer = self.get_renderer()
-    #     return renderer.restore_region(region, bbox, xy)
 
     def clear(self):
         self.painter.eraseRect(0, 0, int(self._width), int(self._height))
