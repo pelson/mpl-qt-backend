@@ -321,8 +321,34 @@ class MyRenderer(backend_bases.RendererBase):
     ):
         color = self._rgb_to_qcolor(gc.get_rgb())
         y = y + self._height
-        # qfont = QtGui.QFont('Ubuntu', 9)
-        # self.painter.setFont(qfont)
+        from pprint import pprint
+        pprint([s, ismath, mtext, prop.__dict__])
+
+        if ismath:
+            print('Mathtext not yet supported')
+            # return self.draw_mathtext(gc, x, y, s, prop, angle)
+
+        qfont = QtGui.QFont(prop.get_family()[0], int(prop.get_size_in_points()))
+        weight = prop.get_weight()
+        qt_weights = {
+            'light': QtGui.QFont.Thin,
+            'normal': QtGui.QFont.Normal,
+            'regular': QtGui.QFont.Normal,
+            'book': QtGui.QFont.Normal,
+            'medium': QtGui.QFont.Medium,
+            'roman': QtGui.QFont.Normal,
+            'semibold': QtGui.QFont.DemiBold,
+            'demibold': QtGui.QFont.DemiBold,
+            'demi': QtGui.QFont.DemiBold,
+            'bold': QtGui.QFont.Bold,
+            'heavy': QtGui.QFont.ExtraBold,
+            'extra bold': QtGui.QFont.ExtraBold,
+            'black': QtGui.QFont.Black,
+        }
+        weight = qt_weights.get(weight, weight)
+        qfont.setWeight(weight)
+
+        self.painter.setFont(qfont)
         self.painter.setPen(
             QtGui.QPen(
                 color,
@@ -332,7 +358,18 @@ class MyRenderer(backend_bases.RendererBase):
                 QtCore.Qt.MiterJoin,
             )
         )
-        self.painter.drawText(int(x), int(y), s)
+
+        if angle:
+            self.painter.translate(int(x), int(y));
+            self.painter.rotate(-angle)
+
+            self.painter.drawText(0, 0, s)
+            # Undo the transform
+            self.painter.rotate(angle)
+            self.painter.translate(-int(x), -int(y));
+            
+        else:
+            self.painter.drawText(int(x), int(y), s)
 
     def draw_image(
             self,
@@ -353,5 +390,12 @@ class MyRenderer(backend_bases.RendererBase):
 
 
 import matplotlib.backends.backend_agg
+
+orig = matplotlib.backends.backend_agg.RendererAgg
+
 matplotlib.backends.backend_agg.RendererAgg = MyRenderer
+
+def restore_agg():
+    matplotlib.backends.backend_agg.RendererAgg = orig
+
 
