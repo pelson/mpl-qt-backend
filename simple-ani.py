@@ -1,10 +1,9 @@
 import time
 import matplotlib
-import os
-# os.environ['QT_API'] = 'PySide2'
-# os.environ['QT_API'] = 'pyqt6'
 
-import backend_qt5qt5 as _
+import os
+os.environ['QT_API'] = 'pyqt5'
+matplotlib.use('module://backend_qtqt')
 
 import numpy as np
 

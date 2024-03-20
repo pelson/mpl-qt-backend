@@ -1,8 +1,9 @@
 import matplotlib
-import backend_qt5qt5 as _
 
+import os
+os.environ['QT_API'] = 'pyqt5'
+matplotlib.use('module://backend_qtqt')
 
-matplotlib.use('qt5agg')
 # Now you can use this backend with pyplot
 import matplotlib.pyplot as plt
 

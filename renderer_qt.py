@@ -1,121 +1,8 @@
-import matplotlib
 
 import matplotlib.backend_bases as backend_bases
 from matplotlib.figure import Figure
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 import numpy as np
 
-
-## FROM https://github.com/matplotlib/matplotlib/blob/main/lib/matplotlib/backends/backend_qt5agg.py
-from matplotlib import backends
-
-from matplotlib.backends.backend_qt5 import _BackendQT5
-from matplotlib.backends.backend_qt import FigureCanvasQT
-from matplotlib.transforms import Affine2DBase
-
-
-class MyFigureCanvas(FigureCanvasQT):
-    def draw(self):
-        # docstring inherited
-        self.renderer = self.get_renderer()
-        self.renderer.clear()
-        # Acquire a lock on the shared font cache.
-        # with (self.toolbar._wait_cursor_for_draw_cm() if self.toolbar
-        #       else nullcontext()):
-        # self.figure.draw(self.renderer)
-
-        # super().draw()
-        self.update()
-        # A GUI class may be need to update a window using this draw, so
-        # don't forget to call the superclass.
-        # super().draw()
-        print('IMAGE PRODUCED')
-        # self.update()
-
-    # def paintEvent(self, event):
-    #     """
-    #     Copy the image from the Agg canvas to the qt.drawable.
-
-    #     In Qt, all drawing should be done inside of here when a widget is
-    #     shown onscreen.
-        
-    #     """
-    #     print('PAINT EVENT')
-    #     # self._draw_idle()  # Only does something if a draw is pending.
-
-    #     # If the canvas does not have a renderer, then give up and wait for
-    #     # FigureCanvasAgg.draw(self) to be called.
-    #     if not hasattr(self, 'renderer'):
-    #         return
-
-    #     buf = self.renderer.buffer_rgba()
-    #     print('buf:', buf.shape)
-    #     # print(buf.min(), buf.max())
-
-    #     painter = QtGui.QPainter(self)
-    #     try:
-    #         # See documentation of QRect: bottom() and right() are off
-    #         # by 1, so use left() + width() and top() + height().
-    #         rect = event.rect()
-    #         # scale rect dimensions using the screen dpi ratio to get
-    #         # correct values for the Figure coordinates (rather than
-    #         # QT5's coords)
-    #         width = rect.width() * self.device_pixel_ratio
-    #         height = rect.height() * self.device_pixel_ratio
-    #         left, top = self.mouseEventCoords(rect.topLeft())
-    #         # shift the "top" by the height of the image to get the
-    #         # correct corner for our coordinate system
-    #         bottom = top - height
-    #         # same with the right side of the image
-    #         right = left + width
-    #         # create a buffer using the image bounding box
-    #         bbox = Bbox([[left, bottom], [right, top]])
-    #         buf = memoryview(self.copy_from_bbox(bbox))
-
-    #         if QT_API == "PyQt6":
-    #             from PyQt6 import sip
-    #             ptr = int(sip.voidptr(buf))
-    #         else:
-    #             ptr = buf
-
-    #         painter.eraseRect(rect)  # clear the widget canvas
-    #         qimage = QtGui.QImage(ptr, buf.shape[1], buf.shape[0],
-    #                               QtGui.QImage.Format.Format_RGBA8888)
-    #         qimage.setDevicePixelRatio(self.device_pixel_ratio)
-    #         # set origin using original QT coordinates
-    #         origin = QtCore.QPoint(rect.left(), rect.top())
-    #         painter.drawImage(origin, qimage)
-    #         # Adjust the buf reference count to work around a memory
-    #         # leak bug in QImage under PySide.
-    #         if QT_API == "PySide2" and QtCore.__version_info__ < (5, 12):
-    #             ctypes.c_long.from_address(id(buf)).value = 1
-
-    #         self._draw_rect_callback(painter)
-    #     finally:
-    #         painter.end()
-
-    def get_renderer(self):
-        w, h = self.figure.bbox.size
-        key = w, h, self.figure.dpi
-        # TODO: This is cached for agg.
-        self.renderer = MyRenderer(w, h, self.figure.dpi)
-
-        return self.renderer
-
-
-# END FROM
-
-class MyBackend(_BackendQT5):
-    def __init__(self):
-        self.FigureCanvas = MyFigureCanvas
-        super().__init__()
-
-    def new_figure_manager(self, *args, **kwargs):
-        # Create a new figure manager
-        fig = Figure(*args, **kwargs)
-        canvas = self.FigureCanvas(fig)
-        manager = self.FigureManager(canvas, 1)
-        return manager
 
 from PyQt5 import QtCore, QtGui, QtWidgets, uic
 
@@ -390,15 +277,4 @@ class MyRenderer(backend_bases.RendererBase):
         self.setup_clipping(gc)
         self.painter.drawImage(domain, qimg)
         self.painter.setClipping(False)
-
-
-import matplotlib.backends.backend_agg
-
-orig = matplotlib.backends.backend_agg.RendererAgg
-
-matplotlib.backends.backend_agg.RendererAgg = MyRenderer
-
-def restore_agg():
-    matplotlib.backends.backend_agg.RendererAgg = orig
-
 

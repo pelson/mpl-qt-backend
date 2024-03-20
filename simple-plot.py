@@ -1,8 +1,9 @@
 import matplotlib
-import backend_qt5qt5 as _
 
+import os
+os.environ['QT_API'] = 'pyqt5'
+matplotlib.use('module://backend_qtqt')
 
-matplotlib.use('qt5agg')
 # Now you can use this backend with pyplot
 import matplotlib.pyplot as plt
 
@@ -25,6 +26,6 @@ ellipse = Ellipse(xy=(0.2, 0.4), width=0.36, height=0.12,
                         edgecolor='r', fc='coral', alpha=0.2, lw=2, transform=ax.transAxes)
 ax.add_patch(ellipse)
 
-fig.suptitle('Look! A QPainter drawn figure... no Agg here')
+fig.suptitle('Look! A QPainter drawn figure... no Agg here ($\\alpha > \\beta$)')
 
 plt.show()
