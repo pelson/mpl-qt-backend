@@ -167,14 +167,17 @@ class MyRenderer(backend_bases.RendererBase):
         # sip.voidptr must know size to support python buffer interface
         shape = height, width, 4
         b.setsize(int(np.prod(shape)))
-        arr = np.frombuffer(b, np.uint8).reshape(shape)
+        arr = np.asarray(b, dtype=np.uint8).reshape(shape)
         region = RegionImage(array=arr.copy(), bounds=bounds)
         return region
 
     def restore_region(self, region, bbox=None, xy=None):
         # region is an image, aquired from copy_from_bounds.
 
-        assert bbox is None and xy is None
+        # bbox and xy not needed in the core of matplotlib, but has been used in other
+        # places, such as
+        # https://discourse.matplotlib.org/t/method-to-add-transparency-to-a-saved-bufferregion/23121.
+        assert bbox is None and xy is None, 'bbox and xy not supported in this renderer'
 
         self.painter.fillRect(*region.get_bounds(), QtGui.QBrush(QtCore.Qt.SolidPattern))
 
@@ -322,7 +325,7 @@ class MyRenderer(backend_bases.RendererBase):
         color = self._rgb_to_qcolor(gc.get_rgb())
         y = y + self._height
         from pprint import pprint
-        pprint([s, ismath, mtext, prop.__dict__])
+        # pprint([s, ismath, mtext, prop.__dict__])
 
         if ismath:
             print('Mathtext not yet supported')
