@@ -8,13 +8,14 @@ from matplotlib.backends.qt_compat import QtGui
 from figure_canvas_qt import FigureCanvas_QtRenderer
 from matplotlib.backends.backend_qt import _BackendQT, FigureCanvasQT
 from matplotlib.backends.backend_qt import (  # noqa: F401 # pylint: disable=W0611
-    FigureManagerQT, NavigationToolbar2QT)
+    FigureManagerQT,
+    NavigationToolbar2QT,
+)
 from matplotlib.transforms import Bbox
 from matplotlib.backend_bases import _Backend
 
 
 class FigureCanvasQtQt(FigureCanvas_QtRenderer, FigureCanvasQT):
-
     def paintEvent(self, event):
         """
         Copy the image from the canvas to the qt.drawable.
@@ -26,7 +27,7 @@ class FigureCanvasQtQt(FigureCanvas_QtRenderer, FigureCanvasQT):
 
         # If the canvas does not have a renderer, then give up and wait for
         # FigureCanvasAgg.draw(self) to be called.
-        if not hasattr(self, 'renderer'):
+        if not hasattr(self, "renderer"):
             return
 
         painter = QtGui.QPainter(self)
@@ -54,7 +55,9 @@ class FigureCanvasQtQt(FigureCanvas_QtRenderer, FigureCanvasQT):
             painter.eraseRect(rect)
 
             qimage = QtGui.QImage(
-                img, img.shape[1], img.shape[0],
+                img,
+                img.shape[1],
+                img.shape[0],
                 QtGui.QImage.Format.Format_RGBA8888,
             )
             qimage.setDevicePixelRatio(self.device_pixel_ratio)

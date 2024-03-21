@@ -1,9 +1,9 @@
-
 import matplotlib.backend_bases as backend_bases
 import numpy as np
 
 
-from PyQt5 import QtCore, QtGui, QtWidgets, uic
+from PyQt5 import QtCore, QtGui
+
 
 class RegionImage(np.ndarray):
     def __new__(cls, *, array, bounds):
@@ -12,8 +12,9 @@ class RegionImage(np.ndarray):
         return obj
 
     def __array_finalize__(self, obj):
-        if obj is None: return
-        self._bounds = getattr(obj, '_bounds', None)
+        if obj is None:
+            return
+        self._bounds = getattr(obj, "_bounds", None)
 
     def get_bounds(self):
         return self._bounds
@@ -21,18 +22,19 @@ class RegionImage(np.ndarray):
 
 import numpy as np
 
+
 class MyRenderer(backend_bases.RendererBase):
     def __init__(self, width, height, dpi):
         self._height = height
         self._width = width
-        self.shape = (int(width), int(height)) 
+        self.shape = (int(width), int(height))
         self.canvas = QtGui.QPixmap(*self.shape)
         self.painter = QtGui.QPainter(self.canvas)
         self.y_inversion = QtGui.QTransform()
-        self.y_inversion.scale(1., -1.)
+        self.y_inversion.scale(1.0, -1.0)
         self.y_inversion.translate(0, -int(self._height))
         self.painter.setRenderHint(QtGui.QPainter.Antialiasing, on=True)
-        
+
         super().__init__()
 
     def __del__(self):
@@ -46,10 +48,10 @@ class MyRenderer(backend_bases.RendererBase):
         font_prop = font_manager.FontProperties(size=7)
         gc = self.new_gc()
         gc.set_foreground((0.25, 0.25, 0.25))
-        self.draw_text(gc, self._width - 45, -10, 'Qt Renderer', font_prop, 45)
+        self.draw_text(gc, self._width - 45, -10, "Qt Renderer", font_prop, 45)
 
     def close_group(self, name):
-        if name == 'figure':
+        if name == "figure":
             # Add a watermark.
             self._watermark()
         return super().close_group(name)
@@ -77,9 +79,11 @@ class MyRenderer(backend_bases.RendererBase):
         # bbox and xy not needed in the core of matplotlib, but has been used in other
         # places, such as
         # https://discourse.matplotlib.org/t/method-to-add-transparency-to-a-saved-bufferregion/23121.
-        assert bbox is None and xy is None, 'bbox and xy not supported in this renderer'
+        assert bbox is None and xy is None, "bbox and xy not supported in this renderer"
 
-        self.painter.fillRect(*region.get_bounds(), QtGui.QBrush(QtCore.Qt.SolidPattern))
+        self.painter.fillRect(
+            *region.get_bounds(), QtGui.QBrush(QtCore.Qt.SolidPattern)
+        )
 
         im = region
 
@@ -87,8 +91,8 @@ class MyRenderer(backend_bases.RendererBase):
         qimg = QtGui.QImage(im, width, height, QtGui.QImage.Format_ARGB32)
         assert not qimg.isNull()
         x0, y0, _, _ = region.get_bounds()
-    
-        print('BOUNDS', region.get_bounds())
+
+        print("BOUNDS", region.get_bounds())
         qimg = qimg.mirrored(horizontal=False, vertical=False)
         # y = self._height - height - 0 - y
         domain = QtCore.QRectF(x0, y0 - self._height - height, width, height)
@@ -103,7 +107,7 @@ class MyRenderer(backend_bases.RendererBase):
 
     def _q_painter_path(self, path, transform):
         qpath = QtGui.QPainterPath()
-        
+
         for verts, code in path.iter_segments(transform):
             verts[1::2] = int(self._height) - verts[1::2]
             # print('verts:', verts)
@@ -157,14 +161,14 @@ class MyRenderer(backend_bases.RendererBase):
             )
         # User must remember to disable clipping again after drawing.
 
-    def draw_path(self, gc, path, transform, rgbFace=None):        
+    def draw_path(self, gc, path, transform, rgbFace=None):
         qpath = self._q_painter_path(path, transform)
         qpath.setFillRule(QtCore.Qt.WindingFill)
 
         self.setup_clipping(gc)
 
         lw = gc.get_linewidth()
-        if lw > 0.:
+        if lw > 0.0:
             color = self._rgb_to_qcolor(gc.get_rgb())
             self.painter.setPen(
                 QtGui.QPen(
@@ -187,18 +191,25 @@ class MyRenderer(backend_bases.RendererBase):
             )
             self.painter.drawPath(qpath)
             self.painter.setBrush(QtCore.Qt.NoBrush)
-        
+
         self.painter.setClipping(False)
 
     def _rgb_to_qcolor(self, rgba):
         # Not clear why, but RGB in QColor is in BGR (despite the method name).
         # I can't find any literature why this would be the case though :(
-        bgra = tuple(rgba[2::-1]) + (rgba[3], )
+        bgra = tuple(rgba[2::-1]) + (rgba[3],)
         return QtGui.QColor.fromRgbF(*bgra)
 
     def draw_text(
-            self,
-            gc, x, y, s, prop, angle, ismath=False, mtext=None,
+        self,
+        gc,
+        x,
+        y,
+        s,
+        prop,
+        angle,
+        ismath=False,
+        mtext=None,
     ):
         if ismath:
             return self._draw_text_as_path(gc, x, y, s, prop, angle, ismath=ismath)
@@ -211,19 +222,19 @@ class MyRenderer(backend_bases.RendererBase):
         qfont = QtGui.QFont(prop.get_family()[0], int(prop.get_size_in_points()))
         weight = prop.get_weight()
         qt_weights = {
-            'light': QtGui.QFont.Thin,
-            'normal': QtGui.QFont.Normal,
-            'regular': QtGui.QFont.Normal,
-            'book': QtGui.QFont.Normal,
-            'medium': QtGui.QFont.Medium,
-            'roman': QtGui.QFont.Normal,
-            'semibold': QtGui.QFont.DemiBold,
-            'demibold': QtGui.QFont.DemiBold,
-            'demi': QtGui.QFont.DemiBold,
-            'bold': QtGui.QFont.Bold,
-            'heavy': QtGui.QFont.ExtraBold,
-            'extra bold': QtGui.QFont.ExtraBold,
-            'black': QtGui.QFont.Black,
+            "light": QtGui.QFont.Thin,
+            "normal": QtGui.QFont.Normal,
+            "regular": QtGui.QFont.Normal,
+            "book": QtGui.QFont.Normal,
+            "medium": QtGui.QFont.Medium,
+            "roman": QtGui.QFont.Normal,
+            "semibold": QtGui.QFont.DemiBold,
+            "demibold": QtGui.QFont.DemiBold,
+            "demi": QtGui.QFont.DemiBold,
+            "bold": QtGui.QFont.Bold,
+            "heavy": QtGui.QFont.ExtraBold,
+            "extra bold": QtGui.QFont.ExtraBold,
+            "black": QtGui.QFont.Black,
         }
         weight = qt_weights.get(weight, weight)
         qfont.setWeight(weight)
@@ -240,22 +251,23 @@ class MyRenderer(backend_bases.RendererBase):
         )
 
         if angle:
-            self.painter.translate(int(x), int(y));
+            self.painter.translate(int(x), int(y))
             self.painter.rotate(-angle)
 
             self.painter.drawText(0, 0, s)
             # Undo the transform
             self.painter.rotate(angle)
-            self.painter.translate(-int(x), -int(y));
+            self.painter.translate(-int(x), -int(y))
         else:
             self.painter.drawText(int(x), int(y), s)
 
     def draw_image(
-            self,
-            gc,
-            x, y,
-            im,
-            transform=None,
+        self,
+        gc,
+        x,
+        y,
+        im,
+        transform=None,
     ) -> None:
         height, width = im.shape[:2]
         qimg = QtGui.QImage(im, width, height, QtGui.QImage.Format_ARGB32)
@@ -266,4 +278,3 @@ class MyRenderer(backend_bases.RendererBase):
         self.setup_clipping(gc)
         self.painter.drawImage(domain, qimg)
         self.painter.setClipping(False)
-
