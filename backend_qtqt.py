@@ -17,7 +17,7 @@ class FigureCanvasQtQt(FigureCanvas_QtRenderer, FigureCanvasQT):
 
     def paintEvent(self, event):
         """
-        Copy the image from the Agg canvas to the qt.drawable.
+        Copy the image from the canvas to the qt.drawable.
 
         In Qt, all drawing should be done inside of here when a widget is
         shown onscreen.

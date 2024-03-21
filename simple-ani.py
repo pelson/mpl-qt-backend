@@ -7,8 +7,6 @@ matplotlib.use('module://backend_qtqt')
 
 import numpy as np
 
-
-matplotlib.use('qtagg')
 # Now you can use this backend with pyplot
 import matplotlib.pyplot as plt
 

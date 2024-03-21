@@ -1,6 +1,5 @@
 
 import matplotlib.backend_bases as backend_bases
-from matplotlib.figure import Figure
 import numpy as np
 
 
@@ -21,8 +20,7 @@ class RegionImage(np.ndarray):
 
 
 import numpy as np
-from matplotlib.backends.backend_agg import RendererAgg
-# class MyRenderer(backend_bases.RendererBase):
+
 class MyRenderer(backend_bases.RendererBase):
     def __init__(self, width, height, dpi):
         self._height = height
@@ -34,12 +32,27 @@ class MyRenderer(backend_bases.RendererBase):
         self.y_inversion.scale(1., -1.)
         self.y_inversion.translate(0, -int(self._height))
         self.painter.setRenderHint(QtGui.QPainter.Antialiasing, on=True)
+        
         super().__init__()
 
     def __del__(self):
         # Make sure we clear self.painter properly.
         self.painter.end()
         self.painter = self.canvas = None
+
+    def _watermark(self):
+        import matplotlib.font_manager as font_manager
+
+        font_prop = font_manager.FontProperties(size=7)
+        gc = self.new_gc()
+        gc.set_foreground((0.25, 0.25, 0.25))
+        self.draw_text(gc, self._width - 45, -10, 'Qt Renderer', font_prop, 45)
+
+    def close_group(self, name):
+        if name == 'figure':
+            # Add a watermark.
+            self._watermark()
+        return super().close_group(name)
 
     def copy_from_bbox(self, bbox):
         fudge = 10
@@ -85,25 +98,8 @@ class MyRenderer(backend_bases.RendererBase):
         # self.painter.setClipping(False)
         return
 
-
-        bbox = region.get_extents()
-        print('t:', type(region)) 
-        bounds = int(bbox.x0), int(bbox.y0), int(bbox.width), int(bbox.height)
-        arr = self.canvas.copy(*bounds)
-        r = arr.toImage()
-        b = r.bits()
-        assert r.format() == 4  # https://doc.qt.io/qt-6/qimage.html#Format-enum
-        # sip.voidptr must know size to support python buffer interface
-        bit_size = 4
-        b.setsize(int(bbox.width)*int(bbox.height)*bit_size)
-        arr = np.frombuffer(b, np.uint32).reshape((int(bbox.height), int(bbox.width)))
-        arr = arr[::, :].copy()
-        return arr
-
     def clear(self):
         self.painter.eraseRect(0, 0, int(self._width), int(self._height))
-        pass
-        # self.painter.end()
 
     def _q_painter_path(self, path, transform):
         qpath = QtGui.QPainterPath()
