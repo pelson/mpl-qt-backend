@@ -106,9 +106,9 @@ class MyRenderer(backend_bases.RendererBase):
         
         for verts, code in path.iter_segments(transform):
             verts[1::2] = int(self._height) - verts[1::2]
+            # print('verts:', verts)
             if code == path.MOVETO:
                 # print('code:', code, verts)
-                # print('re:', repr(verts))
                 qpath.moveTo(*verts)
             elif code == path.LINETO:
                 # print('code:', code, verts)
@@ -157,10 +157,7 @@ class MyRenderer(backend_bases.RendererBase):
             )
         # User must remember to disable clipping again after drawing.
 
-    def draw_path(self, gc, path, transform, rgbFace=None):
-        # print('drawssss!', gc, path)
-        # self.painter.drawLine(10, 10, 300, 200)
-        
+    def draw_path(self, gc, path, transform, rgbFace=None):        
         qpath = self._q_painter_path(path, transform)
         qpath.setFillRule(QtCore.Qt.WindingFill)
 
@@ -180,14 +177,12 @@ class MyRenderer(backend_bases.RendererBase):
             )
             self.painter.drawPath(qpath)
             self.painter.setPen(QtCore.Qt.NoPen)
-        
+
         if rgbFace is not None:
             color = self._rgb_to_qcolor(rgbFace)
             self.painter.setBrush(
                 QtGui.QBrush(
                     color,
-                    # QtCore.Qt.SolidColor,
-                    # QtGui.QColor(255, 255, 255, 255),
                 )
             )
             self.painter.drawPath(qpath)
@@ -205,14 +200,13 @@ class MyRenderer(backend_bases.RendererBase):
             self,
             gc, x, y, s, prop, angle, ismath=False, mtext=None,
     ):
+        if ismath:
+            return self._draw_text_as_path(gc, x, y, s, prop, angle, ismath=ismath)
+
         color = self._rgb_to_qcolor(gc.get_rgb())
         y = y + self._height
-        from pprint import pprint
+        # from pprint import pprint
         # pprint([s, ismath, mtext, prop.__dict__])
-
-        if ismath:
-            print('Mathtext not yet supported')
-            # return self.draw_mathtext(gc, x, y, s, prop, angle)
 
         qfont = QtGui.QFont(prop.get_family()[0], int(prop.get_size_in_points()))
         weight = prop.get_weight()
@@ -253,7 +247,6 @@ class MyRenderer(backend_bases.RendererBase):
             # Undo the transform
             self.painter.rotate(angle)
             self.painter.translate(-int(x), -int(y));
-            
         else:
             self.painter.drawText(int(x), int(y), s)
 

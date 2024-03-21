@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 fig = plt.figure()
-fig.suptitle('bold figure suptitle', fontsize=14, fontweight='bold')
+fig.suptitle('bold figure suptitle $E=mc^2$', fontsize=14, fontweight='bold')
 
 ax = fig.add_subplot()
 fig.subplots_adjust(top=0.85)
