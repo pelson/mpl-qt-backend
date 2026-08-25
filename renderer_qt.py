@@ -25,6 +25,7 @@ import numpy as np
 
 class MyRenderer(backend_bases.RendererBase):
     def __init__(self, width, height, dpi):
+        self.dpi = dpi
         self._height = height
         self._width = width
         self.shape = (int(width), int(height))
@@ -41,6 +42,13 @@ class MyRenderer(backend_bases.RendererBase):
         # Make sure we clear self.painter properly.
         self.painter.end()
         self.painter = self.canvas = None
+
+    def points_to_pixels(self, points):
+        # matplotlib expresses marker sizes, line widths and font sizes in
+        # typographic points. The RendererBase default returns points
+        # unchanged, which is only correct at 72 dpi. Without this override,
+        # markers render at 72/dpi of their intended pixel size.
+        return points * self.dpi / 72.0
 
     def _watermark(self):
         import matplotlib.font_manager as font_manager
@@ -232,6 +240,136 @@ class MyRenderer(backend_bases.RendererBase):
             self.painter.setBrush(QtCore.Qt.NoBrush)
 
         self.painter.setClipping(False)
+
+    def _q_marker_path(self, marker_path, marker_trans):
+        # Build a QPainterPath for a marker in Qt-local coords (relative to
+        # the marker centre). The only coord-system detail vs the canvas is
+        # that Qt's y grows down, so we negate y directly (no self._height
+        # offset, because this path will be placed by translating to each
+        # marker location).
+        qpath = QtGui.QPainterPath()
+        for verts, code in marker_path.iter_segments(marker_trans, simplify=False):
+            verts = verts.copy()
+            verts[1::2] = -verts[1::2]
+            if code == marker_path.MOVETO:
+                qpath.moveTo(*verts)
+            elif code == marker_path.LINETO:
+                qpath.lineTo(*verts)
+            elif code == marker_path.CLOSEPOLY:
+                qpath.closeSubpath()
+            elif code == marker_path.CURVE3:
+                qpath.quadTo(
+                    QtCore.QPointF(*verts[0:2]),
+                    QtCore.QPointF(*verts[2:]),
+                )
+            elif code == marker_path.CURVE4:
+                qpath.cubicTo(
+                    QtCore.QPointF(*verts[0:2]),
+                    QtCore.QPointF(*verts[2:4]),
+                    QtCore.QPointF(*verts[4:]),
+                )
+            else:
+                raise NotImplementedError(f"Code {code} not handled for marker path")
+        qpath.setFillRule(QtCore.Qt.WindingFill)
+        return qpath
+
+    def _rasterize_marker(self, marker_qpath, pen, brush):
+        # Rasterise the marker path once into a small QPixmap. Returns the
+        # pixmap plus the (ox, oy) offset from a marker location to the
+        # top-left of where the pixmap should be stamped, so that the marker
+        # origin lands exactly on the location.
+        bounds = marker_qpath.boundingRect()
+        lw = pen.widthF() if isinstance(pen, QtGui.QPen) else 0.0
+        # Pad for stroke halo + antialiasing overshoot.
+        pad = int(np.ceil(lw / 2.0 + 1.0))
+        w = int(np.ceil(bounds.width())) + 2 * pad
+        h = int(np.ceil(bounds.height())) + 2 * pad
+        if w <= 0 or h <= 0:
+            return None, 0.0, 0.0
+        pm = QtGui.QPixmap(w, h)
+        pm.fill(QtCore.Qt.transparent)
+        p = QtGui.QPainter(pm)
+        try:
+            p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+            # Place the marker's local origin so that its bbox sits `pad`
+            # pixels in from the top-left of the pixmap.
+            p.translate(pad - bounds.x(), pad - bounds.y())
+            p.setPen(pen)
+            p.setBrush(brush)
+            p.drawPath(marker_qpath)
+        finally:
+            p.end()
+        # A marker at canvas location (x, y) is drawn by stamping the pixmap
+        # at (x + ox, y + oy) so that the marker's local origin coincides
+        # with (x, y).
+        ox = bounds.x() - pad
+        oy = bounds.y() - pad
+        return pm, ox, oy
+
+    def draw_markers(self, gc, marker_path, marker_trans, path, trans, rgbFace=None):
+        # Rasterise the marker into a tiny QPixmap once, then stamp it at
+        # every location. This is how AGG stays fast for large N: the marker
+        # glyph is drawn only once regardless of marker count.
+        marker_qpath = self._q_marker_path(marker_path, marker_trans)
+
+        # Bulk-compute marker locations.
+        if path.codes is None:
+            pts = trans.transform(path.vertices)
+            finite = np.isfinite(pts).all(axis=1)
+            if not finite.all():
+                pts = pts[finite]
+        else:
+            pts = np.array(
+                [
+                    v[-2:]
+                    for v, _ in path.iter_segments(trans, simplify=False)
+                    if len(v)
+                ],
+                dtype=np.float64,
+            )
+            if pts.size == 0:
+                pts = pts.reshape(0, 2)
+
+        if pts.shape[0] == 0:
+            return
+
+        pts[:, 1] = int(self._height) - pts[:, 1]
+
+        lw = gc.get_linewidth()
+        edge_pen = QtCore.Qt.NoPen
+        if lw > 0.0:
+            edge_pen = QtGui.QPen(
+                self._rgb_to_qcolor(gc.get_rgb()),
+                lw,
+                QtCore.Qt.SolidLine,
+                QtCore.Qt.FlatCap,
+                QtCore.Qt.MiterJoin,
+            )
+        brush = QtCore.Qt.NoBrush
+        if rgbFace is not None:
+            brush = QtGui.QBrush(self._rgb_to_qcolor(rgbFace))
+
+        stamp, ox, oy = self._rasterize_marker(marker_qpath, edge_pen, brush)
+        if stamp is None:
+            return
+
+        self.setup_clipping(gc)
+        painter = self.painter
+        # Hot loop: one drawPixmap per marker location. We round to integer
+        # coords once, in bulk, so Qt's raster engine takes its fast integer
+        # blit path instead of the sub-pixel path. QPainter.drawPixmapFragments
+        # was tried here and was slower: it still requires a
+        # PixmapFragment.create() Python call per point, and its per-fragment
+        # code path is fatter (supports scale/rotation/opacity).
+        # Convert to Python int lists in bulk so the hot loop marshals
+        # native ints (not numpy scalars, not QPoint objects) into Qt.
+        ipts = np.rint(pts).astype(np.int32)
+        xs = (ipts[:, 0] + int(round(ox))).tolist()
+        ys = (ipts[:, 1] + int(round(oy))).tolist()
+        draw = painter.drawPixmap
+        for x, y in zip(xs, ys):
+            draw(x, y, stamp)
+        painter.setClipping(False)
 
     def _rgb_to_qcolor(self, rgba):
         # Not clear why, but RGB in QColor is in BGR (despite the method name).
