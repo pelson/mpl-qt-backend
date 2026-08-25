@@ -299,7 +299,7 @@ class MyRenderer(backend_bases.RendererBase):
     # but track simplification more precisely.
     _SCALE_LOG2_QUANTUM = 0.25
 
-    def _cached_simplified_polygon(self, path, transform):
+    def _cached_simplified_polygon(self, path, transform, matrix=None):
         # Tier 2: simplified polygon in "canonical device-linear" coords.
         # Bake a QUANTIZED linear affine into the polygon (canonical for
         # the current scale bucket), run matplotlib's line simplification
@@ -313,7 +313,7 @@ class MyRenderer(backend_bases.RendererBase):
         #     QPainter scales the delta, simplification is a hair stale
         #     but visually indistinguishable.
         #   - larger zoom: new bucket -> miss, rebuild.
-        m = transform.get_matrix()
+        m = matrix if matrix is not None else transform.get_matrix()
         # Only take this path when the affine is (near-)axis-aligned; a
         # significant off-diagonal (rotation/shear) would need a richer
         # bucketing scheme.
@@ -373,11 +373,11 @@ class MyRenderer(backend_bases.RendererBase):
             cache[key] = poly
         return poly, (cx, cy)
 
-    def _mpl_transform_to_qt(self, transform):
+    def _mpl_transform_to_qt(self, transform, matrix=None):
         # Convert an mpl affine to a QTransform that also flips y so the
         # painter target's y-down system lines up with mpl's y-up.
         # QTransform elements: (m11, m12, m21, m22, dx, dy).
-        m = transform.get_matrix()
+        m = matrix if matrix is not None else transform.get_matrix()
         return QtGui.QTransform(
             m[0, 0],
             -m[1, 0],
@@ -400,6 +400,12 @@ class MyRenderer(backend_bases.RendererBase):
             if lw <= 0.0:
                 return
 
+            # Fetch the affine matrix once and thread it through the
+            # helpers below; each get_matrix() call goes through the mpl
+            # transform stack (get_affine) and is not cheap on a
+            # many-lines workload.
+            m = transform.get_matrix()
+
             # For dense polylines that mpl wants simplified, use tier 2
             # (simplified device-linear cache). For everything else, use
             # tier 1 (raw data-coord cache).
@@ -409,33 +415,26 @@ class MyRenderer(backend_bases.RendererBase):
                 path.should_simplify
                 and path.vertices.shape[0] > self._SIMPLIFY_THRESHOLD
             ):
-                poly, canonical = self._cached_simplified_polygon(path, transform)
+                poly, canonical = self._cached_simplified_polygon(
+                    path, transform, matrix=m
+                )
                 if poly is not None:
-                    # Cached polygon is in canonical-device coords (mpl y-up):
-                    #   v_cached = [[cx 0 0][0 cy 0]] * v_raw
-                    # We want Qt device coords:
-                    #   x_qt = m00 * v_raw.x + m01 * v_raw.y + m02
-                    #        = (m00/cx) * v_cached.x + (m01/cy) * v_cached.y + m02
-                    #   y_qt = _height - (m10*v_raw.x + m11*v_raw.y + m12)
-                    # For axis-aligned (m01=m10=0) that simplifies to:
-                    #   x_qt = (sx/cx) * v_cached.x + m02
-                    #   y_qt = _height - (sy/cy) * v_cached.y - m12
+                    # Cached polygon is in canonical-device coords (mpl y-up).
+                    # For axis-aligned (m01=m10=0) the final device transform
+                    # is: scale by (sx/cx, sy/cy), translate, y-flip.
                     cx, cy = canonical
-                    m = transform.get_matrix()
-                    sx_ratio = m[0, 0] / cx
-                    sy_ratio = m[1, 1] / cy
                     qt_transform = QtGui.QTransform(
-                        sx_ratio,
+                        m[0, 0] / cx,
                         0.0,
                         0.0,
-                        -sy_ratio,
+                        -m[1, 1] / cy,
                         m[0, 2],
                         int(self._height) - m[1, 2],
                     )
 
             if poly is None:
                 poly = self._cached_polygon(path)
-                qt_transform = self._mpl_transform_to_qt(transform)
+                qt_transform = self._mpl_transform_to_qt(transform, matrix=m)
 
             painter.save()
             # Clip must be set in *device* coordinates. Set clipping BEFORE

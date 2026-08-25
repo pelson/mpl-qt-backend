@@ -49,11 +49,23 @@ if not getattr(Line2D, "_geom_hash_patched", False):
         r = _orig_transform_path(self, subslice)
         tp = self._transformed_path
         if tp is not None:
-            tp._line_ref = self
-            tp._geom_hash = getattr(self, "_geom_hash", 0)
-            tp._subslice = (
+            # Force _revalidate so tp._transformed_path (the Path handed
+            # to renderer.draw_path) exists, then annotate that inner
+            # Path. Annotating tp alone isn't enough because draw_path
+            # receives the inner Path, not the TransformedPath.
+            try:
+                tpath, _ = tp.get_transformed_path_and_affine()
+            except Exception:
+                tpath = None
+            subslice_pair = (
                 (subslice.start, subslice.stop) if subslice is not None else None
             )
+            for obj in (tp, tpath):
+                if obj is None:
+                    continue
+                obj._line_ref = self
+                obj._geom_hash = getattr(self, "_geom_hash", 0)
+                obj._subslice = subslice_pair
         return r
 
     Line2D._transform_path = _transform_path_stash
