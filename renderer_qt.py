@@ -2,6 +2,7 @@ import matplotlib.backend_bases as backend_bases
 import numpy as np
 
 
+import math
 import zlib
 
 from PyQt5 import QtCore, QtGui, sip
@@ -253,34 +254,124 @@ class MyRenderer(backend_bases.RendererBase):
             )
         # User must remember to disable clipping again after drawing.
 
-    def _cached_polygon(self, path):
-        # Key on (geom_hash, subslice). Both are stashed on the tpath by
-        # the Line2D patch in figure_canvas_qt. The pair identifies a
-        # unique (line data, visible range) combination, which is exactly
-        # what determines the QPolygonF contents.
-        #
-        # Fallback: non-Line2D paths (axis spines, ticks, patches when
-        # they use this path) get a per-vertex CRC. Those are short paths
-        # hit few times per draw, so the fallback cost is negligible.
+    # Above this vertex count, we prefer to cache a *simplified* polygon in
+    # scaled-data (device-linear) coords rather than raw data coords, since
+    # sending N vertices to Qt is proportional in cost and simplification
+    # can drop N by 10-100x for dense signals. Below this, the raw data-
+    # coord cache is fine and avoids paying for path.cleaned() on every
+    # zoom step.
+    _SIMPLIFY_THRESHOLD = 500
+
+    def _cache_evict_if_full(self):
         cache = self._polygon_cache
+        if len(cache) >= 20000:
+            for k in list(cache)[: len(cache) // 2]:
+                del cache[k]
+
+    def _line_key(self, path):
         h = getattr(path, "_geom_hash", None)
         if h is not None:
-            key = (h, getattr(path, "_subslice", None))
-        else:
-            key = ("crc", zlib.crc32(memoryview(path.vertices).cast("B")))
+            return (h, getattr(path, "_subslice", None)), True
+        return (zlib.crc32(memoryview(path.vertices).cast("B")),), False
 
+    def _cached_polygon(self, path):
+        # Tier 1: raw data-coord cache. Value is a QPolygonF whose vertex
+        # coords match `path.vertices` directly. The QPainter transform
+        # handles the whole affine on draw. Used for low-vertex paths and
+        # non-Line2D fallbacks.
+        key = ("raw",) + self._line_key(path)[0]
+        cache = self._polygon_cache
         poly = cache.get(key)
         if poly is None:
             poly = _polygon_from_verts(
                 np.ascontiguousarray(path.vertices, dtype=np.float64)
             )
-            # FIFO eviction of the oldest half on overflow. Bounds memory
-            # growth for animations with no cycles.
-            if len(cache) >= 20000:
-                for k in list(cache)[: len(cache) // 2]:
-                    del cache[k]
+            self._cache_evict_if_full()
             cache[key] = poly
         return poly
+
+    # log2 bucket granularity for the simplified-cache scale key.
+    # 0.25 means one bucket per ~1.19x scale change, so a zoom of up to
+    # ~19% reuses the previously simplified polygon (the QPainter then
+    # applies the delta scale, so visual output is correct; the
+    # simplification threshold is only ~19% off ideal, which is
+    # invisible). Smaller values narrow the bucket and rebuild more often
+    # but track simplification more precisely.
+    _SCALE_LOG2_QUANTUM = 0.25
+
+    def _cached_simplified_polygon(self, path, transform):
+        # Tier 2: simplified polygon in "canonical device-linear" coords.
+        # Bake a QUANTIZED linear affine into the polygon (canonical for
+        # the current scale bucket), run matplotlib's line simplification
+        # against it, and store the QPolygonF. On draw, the QPainter
+        # applies the delta scale between the canonical and current
+        # scales + translation + y-flip.
+        #
+        # Keying on the bucketed linear signature means:
+        #   - pan: linear unchanged -> hit.
+        #   - zoom by less than the bucket size (~19%): same bucket -> hit,
+        #     QPainter scales the delta, simplification is a hair stale
+        #     but visually indistinguishable.
+        #   - larger zoom: new bucket -> miss, rebuild.
+        m = transform.get_matrix()
+        # Only take this path when the affine is (near-)axis-aligned; a
+        # significant off-diagonal (rotation/shear) would need a richer
+        # bucketing scheme.
+        if abs(m[0, 1]) > 1e-6 * (abs(m[0, 0]) + 1) or abs(m[1, 0]) > 1e-6 * (
+            abs(m[1, 1]) + 1
+        ):
+            return None, None
+
+        sx, sy = float(m[0, 0]), float(m[1, 1])
+        if sx == 0.0 or sy == 0.0:
+            return None, None
+        # Bucket each axis independently in log2 space.
+        q = self._SCALE_LOG2_QUANTUM
+        bx = round(math.log2(abs(sx)) / q)
+        by = round(math.log2(abs(sy)) / q)
+        # Canonical scales for this bucket. Preserve the sign of the
+        # actual scale so orientation is retained.
+        cx = math.copysign(2.0 ** (bx * q), sx)
+        cy = math.copysign(2.0 ** (by * q), sy)
+
+        base_key, _ = self._line_key(path)
+        key = ("sim", bx, by, math.copysign(1.0, sx), math.copysign(1.0, sy)) + base_key
+
+        cache = self._polygon_cache
+        poly = cache.get(key)
+        if poly is None:
+            # Simplify against the canonical linear transform for this
+            # bucket. Result is in canonical-device coords (still mpl y-up
+            # convention).
+            from matplotlib.transforms import Affine2D
+
+            linear = Affine2D()
+            linear.set_matrix(
+                np.array(
+                    [
+                        [cx, 0.0, 0.0],
+                        [0.0, cy, 0.0],
+                        [0.0, 0.0, 1.0],
+                    ]
+                )
+            )
+            cleaned = path.cleaned(
+                transform=linear,
+                remove_nans=True,
+                clip=None,
+                simplify=True,
+                curves=False,
+            )
+            verts = cleaned.vertices
+            codes = cleaned.codes
+            if codes is not None and codes[-1] == path.STOP:
+                verts = verts[:-1]
+            if verts.shape[0] < 2:
+                return None, None
+            poly = _polygon_from_verts(np.ascontiguousarray(verts, dtype=np.float64))
+            self._cache_evict_if_full()
+            cache[key] = poly
+        return poly, (cx, cy)
 
     def _mpl_transform_to_qt(self, transform):
         # Convert an mpl affine to a QTransform that also flips y so the
@@ -309,13 +400,50 @@ class MyRenderer(backend_bases.RendererBase):
             if lw <= 0.0:
                 return
 
+            # For dense polylines that mpl wants simplified, use tier 2
+            # (simplified device-linear cache). For everything else, use
+            # tier 1 (raw data-coord cache).
+            poly = None
+            qt_transform = None
+            if (
+                path.should_simplify
+                and path.vertices.shape[0] > self._SIMPLIFY_THRESHOLD
+            ):
+                poly, canonical = self._cached_simplified_polygon(path, transform)
+                if poly is not None:
+                    # Cached polygon is in canonical-device coords (mpl y-up):
+                    #   v_cached = [[cx 0 0][0 cy 0]] * v_raw
+                    # We want Qt device coords:
+                    #   x_qt = m00 * v_raw.x + m01 * v_raw.y + m02
+                    #        = (m00/cx) * v_cached.x + (m01/cy) * v_cached.y + m02
+                    #   y_qt = _height - (m10*v_raw.x + m11*v_raw.y + m12)
+                    # For axis-aligned (m01=m10=0) that simplifies to:
+                    #   x_qt = (sx/cx) * v_cached.x + m02
+                    #   y_qt = _height - (sy/cy) * v_cached.y - m12
+                    cx, cy = canonical
+                    m = transform.get_matrix()
+                    sx_ratio = m[0, 0] / cx
+                    sy_ratio = m[1, 1] / cy
+                    qt_transform = QtGui.QTransform(
+                        sx_ratio,
+                        0.0,
+                        0.0,
+                        -sy_ratio,
+                        m[0, 2],
+                        int(self._height) - m[1, 2],
+                    )
+
+            if poly is None:
+                poly = self._cached_polygon(path)
+                qt_transform = self._mpl_transform_to_qt(transform)
+
             painter.save()
             # Clip must be set in *device* coordinates. Set clipping BEFORE
             # applying the data->device transform, so it stays interpreted
             # in device coords (mpl already gives us the clip rect in
             # device coords).
             self.setup_clipping(gc)
-            painter.setTransform(self._mpl_transform_to_qt(transform), combine=True)
+            painter.setTransform(qt_transform, combine=True)
             # Cosmetic pen: stroke width stays in device pixels regardless
             # of the painter transform, which is what mpl users expect for
             # a linewidth (it should not scale with zoom).
@@ -328,7 +456,7 @@ class MyRenderer(backend_bases.RendererBase):
             )
             pen.setCosmetic(True)
             painter.setPen(pen)
-            painter.drawPolyline(self._cached_polygon(path))
+            painter.drawPolyline(poly)
             painter.restore()
             return
 
