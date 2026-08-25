@@ -6,7 +6,7 @@ import math
 import threading
 import zlib
 
-from PyQt5 import QtCore, QtGui, sip
+from PyQt6 import QtCore, QtGui, sip
 
 
 def _polygon_from_verts(verts):
@@ -20,7 +20,12 @@ def _polygon_from_verts(verts):
     2000-pt polylines and dominates the many-lines workload.
     """
     n = verts.shape[0]
-    poly = QtGui.QPolygonF(n)
+    # PyQt6's QPolygonF no longer exposes the int-arg constructor, but the
+    # underlying QList<QPointF> supports resize(), which preallocates the
+    # backing storage we then memcpy into. Same net effect as the old
+    # QPolygonF(n) form.
+    poly = QtGui.QPolygonF()
+    poly.resize(n)
     buf = sip.voidptr(int(poly.data()), 16 * n, True)
     view = np.frombuffer(buf, dtype=np.float64).reshape(n, 2)
     view[:] = verts
@@ -64,7 +69,7 @@ class MyRenderer(backend_bases.RendererBase):
         self.y_inversion = QtGui.QTransform()
         self.y_inversion.scale(1.0, -1.0)
         self.y_inversion.translate(0, -int(self._height))
-        self.painter.setRenderHint(QtGui.QPainter.Antialiasing, on=True)
+        self.painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, on=True)
 
         super().__init__()
 
@@ -103,7 +108,15 @@ class MyRenderer(backend_bases.RendererBase):
         arr = self.canvas.copy(*bounds)
         r = arr.toImage()
         b = r.bits()
-        assert r.format() == 4  # https://doc.qt.io/qt-6/qimage.html#Format-enum
+        # Qt5's default pixmap format is Format_ARGB32 (enum value 5); Qt6's is
+        # Format_ARGB32_Premultiplied (value 6) on some platforms and
+        # Format_RGB32 (4) on others. All three are 32bpp so the byte
+        # arithmetic below stays valid.
+        assert r.format() in (
+            QtGui.QImage.Format.Format_RGB32,
+            QtGui.QImage.Format.Format_ARGB32,
+            QtGui.QImage.Format.Format_ARGB32_Premultiplied,
+        ), r.format()
         # Two things trip us up here and both must be handled:
         #   1. Row padding: QImage aligns rows to a platform-dependent
         #      boundary (often 16 bytes for SIMD), so bytesPerLine() can be
@@ -136,13 +149,13 @@ class MyRenderer(backend_bases.RendererBase):
         assert bbox is None and xy is None, "bbox and xy not supported in this renderer"
 
         self.painter.fillRect(
-            *region.get_bounds(), QtGui.QBrush(QtCore.Qt.SolidPattern)
+            *region.get_bounds(), QtGui.QBrush(QtCore.Qt.BrushStyle.SolidPattern)
         )
 
         im = region
 
         height, width = im.shape[:2]
-        qimg = QtGui.QImage(im, width, height, QtGui.QImage.Format_ARGB32)
+        qimg = QtGui.QImage(im, width, height, QtGui.QImage.Format.Format_ARGB32)
         assert not qimg.isNull()
         x0, y0, _, _ = region.get_bounds()
 
@@ -536,9 +549,9 @@ class MyRenderer(backend_bases.RendererBase):
             pen = QtGui.QPen(
                 self._rgb_to_qcolor(gc.get_rgb()),
                 lw,
-                QtCore.Qt.SolidLine,
-                QtCore.Qt.FlatCap,
-                QtCore.Qt.MiterJoin,
+                QtCore.Qt.PenStyle.SolidLine,
+                QtCore.Qt.PenCapStyle.FlatCap,
+                QtCore.Qt.PenJoinStyle.MiterJoin,
             )
             pen.setCosmetic(True)
             painter.setPen(pen)
@@ -547,7 +560,7 @@ class MyRenderer(backend_bases.RendererBase):
             return
 
         qpath = self._q_painter_path(path, transform)
-        qpath.setFillRule(QtCore.Qt.WindingFill)
+        qpath.setFillRule(QtCore.Qt.FillRule.WindingFill)
 
         self.setup_clipping(gc)
 
@@ -558,13 +571,13 @@ class MyRenderer(backend_bases.RendererBase):
                 QtGui.QPen(
                     QtGui.QColor(color),
                     lw,
-                    QtCore.Qt.SolidLine,
-                    QtCore.Qt.FlatCap,
-                    QtCore.Qt.MiterJoin,
+                    QtCore.Qt.PenStyle.SolidLine,
+                    QtCore.Qt.PenCapStyle.FlatCap,
+                    QtCore.Qt.PenJoinStyle.MiterJoin,
                 )
             )
             self.painter.drawPath(qpath)
-            self.painter.setPen(QtCore.Qt.NoPen)
+            self.painter.setPen(QtCore.Qt.PenStyle.NoPen)
 
         if rgbFace is not None:
             color = self._rgb_to_qcolor(rgbFace)
@@ -574,7 +587,7 @@ class MyRenderer(backend_bases.RendererBase):
                 )
             )
             self.painter.drawPath(qpath)
-            self.painter.setBrush(QtCore.Qt.NoBrush)
+            self.painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
 
         self.painter.setClipping(False)
 
@@ -607,7 +620,7 @@ class MyRenderer(backend_bases.RendererBase):
                 )
             else:
                 raise NotImplementedError(f"Code {code} not handled for marker path")
-        qpath.setFillRule(QtCore.Qt.WindingFill)
+        qpath.setFillRule(QtCore.Qt.FillRule.WindingFill)
         return qpath
 
     def _rasterize_marker(self, marker_qpath, pen, brush):
@@ -624,10 +637,10 @@ class MyRenderer(backend_bases.RendererBase):
         if w <= 0 or h <= 0:
             return None, 0.0, 0.0
         pm = QtGui.QPixmap(w, h)
-        pm.fill(QtCore.Qt.transparent)
+        pm.fill(QtCore.Qt.GlobalColor.transparent)
         p = QtGui.QPainter(pm)
         try:
-            p.setRenderHint(QtGui.QPainter.Antialiasing, True)
+            p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
             # Place the marker's local origin so that its bbox sits `pad`
             # pixels in from the top-left of the pixmap.
             p.translate(pad - bounds.x(), pad - bounds.y())
@@ -673,16 +686,16 @@ class MyRenderer(backend_bases.RendererBase):
         pts[:, 1] = int(self._height) - pts[:, 1]
 
         lw = gc.get_linewidth()
-        edge_pen = QtCore.Qt.NoPen
+        edge_pen = QtCore.Qt.PenStyle.NoPen
         if lw > 0.0:
             edge_pen = QtGui.QPen(
                 self._rgb_to_qcolor(gc.get_rgb()),
                 lw,
-                QtCore.Qt.SolidLine,
-                QtCore.Qt.FlatCap,
-                QtCore.Qt.MiterJoin,
+                QtCore.Qt.PenStyle.SolidLine,
+                QtCore.Qt.PenCapStyle.FlatCap,
+                QtCore.Qt.PenJoinStyle.MiterJoin,
             )
-        brush = QtCore.Qt.NoBrush
+        brush = QtCore.Qt.BrushStyle.NoBrush
         if rgbFace is not None:
             brush = QtGui.QBrush(self._rgb_to_qcolor(rgbFace))
 
@@ -736,19 +749,19 @@ class MyRenderer(backend_bases.RendererBase):
         qfont = QtGui.QFont(prop.get_family()[0], int(prop.get_size_in_points()))
         weight = prop.get_weight()
         qt_weights = {
-            "light": QtGui.QFont.Thin,
-            "normal": QtGui.QFont.Normal,
-            "regular": QtGui.QFont.Normal,
-            "book": QtGui.QFont.Normal,
-            "medium": QtGui.QFont.Medium,
-            "roman": QtGui.QFont.Normal,
-            "semibold": QtGui.QFont.DemiBold,
-            "demibold": QtGui.QFont.DemiBold,
-            "demi": QtGui.QFont.DemiBold,
-            "bold": QtGui.QFont.Bold,
-            "heavy": QtGui.QFont.ExtraBold,
-            "extra bold": QtGui.QFont.ExtraBold,
-            "black": QtGui.QFont.Black,
+            "light": QtGui.QFont.Weight.Thin,
+            "normal": QtGui.QFont.Weight.Normal,
+            "regular": QtGui.QFont.Weight.Normal,
+            "book": QtGui.QFont.Weight.Normal,
+            "medium": QtGui.QFont.Weight.Medium,
+            "roman": QtGui.QFont.Weight.Normal,
+            "semibold": QtGui.QFont.Weight.DemiBold,
+            "demibold": QtGui.QFont.Weight.DemiBold,
+            "demi": QtGui.QFont.Weight.DemiBold,
+            "bold": QtGui.QFont.Weight.Bold,
+            "heavy": QtGui.QFont.Weight.ExtraBold,
+            "extra bold": QtGui.QFont.Weight.ExtraBold,
+            "black": QtGui.QFont.Weight.Black,
         }
         weight = qt_weights.get(weight, weight)
         qfont.setWeight(weight)
@@ -758,9 +771,9 @@ class MyRenderer(backend_bases.RendererBase):
             QtGui.QPen(
                 color,
                 gc.get_linewidth(),
-                QtCore.Qt.SolidLine,
-                QtCore.Qt.FlatCap,
-                QtCore.Qt.MiterJoin,
+                QtCore.Qt.PenStyle.SolidLine,
+                QtCore.Qt.PenCapStyle.FlatCap,
+                QtCore.Qt.PenJoinStyle.MiterJoin,
             )
         )
 
@@ -784,7 +797,7 @@ class MyRenderer(backend_bases.RendererBase):
         transform=None,
     ) -> None:
         height, width = im.shape[:2]
-        qimg = QtGui.QImage(im, width, height, QtGui.QImage.Format_ARGB32)
+        qimg = QtGui.QImage(im, width, height, QtGui.QImage.Format.Format_ARGB32)
         assert not qimg.isNull()
         qimg = qimg.mirrored(horizontal=False, vertical=True)
         y = self._height - height - 0 - y

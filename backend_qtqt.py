@@ -4,7 +4,8 @@ Render to qt from qt.
 
 import numpy as np
 
-from matplotlib.backends.qt_compat import QtGui
+from PyQt6 import QtGui
+
 from figure_canvas_qt import FigureCanvas_QtRenderer
 from matplotlib.backends.backend_qt import _BackendQT, FigureCanvasQT
 from matplotlib.backends.backend_qt import (  # noqa: F401 # pylint: disable=W0611
