@@ -106,8 +106,47 @@ class MyRenderer(backend_bases.RendererBase):
         self.painter.eraseRect(0, 0, int(self._width), int(self._height))
 
     def _q_painter_path(self, path, transform):
-        qpath = QtGui.QPainterPath()
+        # Fast path for pure polylines: use `path.cleaned` to bulk-produce the
+        # already-simplified/clipped vertices and codes in C, then hand the
+        # subpaths to Qt as QPolygonF objects. Avoids the Python-per-segment
+        # cost of iter_segments for the dominant line-plot case.
+        if path.codes is None and path.vertices.shape[0] >= 2:
+            # Simple, common case: implicit polyline over path.vertices.
+            cleaned = path.cleaned(
+                transform=transform,
+                remove_nans=True,
+                clip=None,
+                simplify=path.should_simplify,
+                curves=False,
+            )
+            verts = cleaned.vertices
+            codes = cleaned.codes
+            # `cleaned` appends a trailing STOP; drop it.
+            if codes is not None and codes[-1] == path.STOP:
+                verts = verts[:-1]
+                codes = codes[:-1]
+            if verts.shape[0] >= 2:
+                verts[:, 1] = int(self._height) - verts[:, 1]
+                qpath = QtGui.QPainterPath()
+                # Split into subpaths on each MOVETO (there may be several
+                # after clipping); each becomes one addPolygon call.
+                if codes is None:
+                    starts = [0]
+                else:
+                    starts = np.flatnonzero(codes == path.MOVETO).tolist()
+                    if not starts:
+                        starts = [0]
+                starts.append(len(verts))
+                for a, b in zip(starts, starts[1:]):
+                    if b - a < 2:
+                        continue
+                    sub = verts[a:b]
+                    poly = QtGui.QPolygonF([QtCore.QPointF(x, y) for x, y in sub])
+                    qpath.moveTo(sub[0, 0], sub[0, 1])
+                    qpath.addPolygon(poly)
+                return qpath
 
+        qpath = QtGui.QPainterPath()
         for verts, code in path.iter_segments(transform):
             verts[1::2] = int(self._height) - verts[1::2]
             # print('verts:', verts)
