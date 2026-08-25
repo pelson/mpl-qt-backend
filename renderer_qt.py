@@ -2,6 +2,8 @@ import matplotlib.backend_bases as backend_bases
 import numpy as np
 
 
+import zlib
+
 from PyQt5 import QtCore, QtGui, sip
 
 
@@ -44,6 +46,11 @@ import numpy as np
 class MyRenderer(backend_bases.RendererBase):
     def __init__(self, width, height, dpi):
         self.dpi = dpi
+        # Renderer-local polygon cache. Keyed on (Line2D._geom_hash,
+        # subslice). Values are QPolygonF objects. Discarded on renderer
+        # replacement (resize); the resize path pays a full redraw cost
+        # by design, keeping the abstraction clean.
+        self._polygon_cache = {}
         self._height = height
         self._width = width
         self.shape = (int(width), int(height))
@@ -246,7 +253,85 @@ class MyRenderer(backend_bases.RendererBase):
             )
         # User must remember to disable clipping again after drawing.
 
+    def _cached_polygon(self, path):
+        # Key on (geom_hash, subslice). Both are stashed on the tpath by
+        # the Line2D patch in figure_canvas_qt. The pair identifies a
+        # unique (line data, visible range) combination, which is exactly
+        # what determines the QPolygonF contents.
+        #
+        # Fallback: non-Line2D paths (axis spines, ticks, patches when
+        # they use this path) get a per-vertex CRC. Those are short paths
+        # hit few times per draw, so the fallback cost is negligible.
+        cache = self._polygon_cache
+        h = getattr(path, "_geom_hash", None)
+        if h is not None:
+            key = (h, getattr(path, "_subslice", None))
+        else:
+            key = ("crc", zlib.crc32(memoryview(path.vertices).cast("B")))
+
+        poly = cache.get(key)
+        if poly is None:
+            poly = _polygon_from_verts(
+                np.ascontiguousarray(path.vertices, dtype=np.float64)
+            )
+            # FIFO eviction of the oldest half on overflow. Bounds memory
+            # growth for animations with no cycles.
+            if len(cache) >= 20000:
+                for k in list(cache)[: len(cache) // 2]:
+                    del cache[k]
+            cache[key] = poly
+        return poly
+
+    def _mpl_transform_to_qt(self, transform):
+        # Convert an mpl affine to a QTransform that also flips y so the
+        # painter target's y-down system lines up with mpl's y-up.
+        # QTransform elements: (m11, m12, m21, m22, dx, dy).
+        m = transform.get_matrix()
+        return QtGui.QTransform(
+            m[0, 0],
+            -m[1, 0],
+            m[0, 1],
+            -m[1, 1],
+            m[0, 2],
+            int(self._height) - m[1, 2],
+        )
+
     def draw_path(self, gc, path, transform, rgbFace=None):
+        # Fast interactive path: cache the polygon in data coords once, and
+        # let QPainter do the affine per draw. On pan/zoom / any redraw
+        # where the mpl Path object hasn't been replaced this reduces per-
+        # line work to: cache lookup + setTransform + drawPolyline.
+        # Confine to unfilled pure polylines to keep clipping and fill
+        # semantics unchanged from the slow path.
+        if rgbFace is None and path.codes is None and path.vertices.shape[0] >= 2:
+            painter = self.painter
+            lw = gc.get_linewidth()
+            if lw <= 0.0:
+                return
+
+            painter.save()
+            # Clip must be set in *device* coordinates. Set clipping BEFORE
+            # applying the data->device transform, so it stays interpreted
+            # in device coords (mpl already gives us the clip rect in
+            # device coords).
+            self.setup_clipping(gc)
+            painter.setTransform(self._mpl_transform_to_qt(transform), combine=True)
+            # Cosmetic pen: stroke width stays in device pixels regardless
+            # of the painter transform, which is what mpl users expect for
+            # a linewidth (it should not scale with zoom).
+            pen = QtGui.QPen(
+                self._rgb_to_qcolor(gc.get_rgb()),
+                lw,
+                QtCore.Qt.SolidLine,
+                QtCore.Qt.FlatCap,
+                QtCore.Qt.MiterJoin,
+            )
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            painter.drawPolyline(self._cached_polygon(path))
+            painter.restore()
+            return
+
         qpath = self._q_painter_path(path, transform)
         qpath.setFillRule(QtCore.Qt.WindingFill)
 
