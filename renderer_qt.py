@@ -74,11 +74,27 @@ class MyRenderer(backend_bases.RendererBase):
         r = arr.toImage()
         b = r.bits()
         assert r.format() == 4  # https://doc.qt.io/qt-6/qimage.html#Format-enum
-        # sip.voidptr must know size to support python buffer interface
-        shape = height, width, 4
-        b.setsize(int(np.prod(shape)))
-        arr = np.asarray(b, dtype=np.uint8).reshape(shape)
-        region = RegionImage(array=arr.copy(), bounds=bounds)
+        # Two things trip us up here and both must be handled:
+        #   1. Row padding: QImage aligns rows to a platform-dependent
+        #      boundary (often 16 bytes for SIMD), so bytesPerLine() can be
+        #      larger than width*4. Reshaping with the wrong stride causes
+        #      the diagonal-shear artefact on resize.
+        #   2. Truncated copy: QPixmap.copy(rect) can return a pixmap
+        #      smaller than the requested rect when the rect extends past
+        #      the canvas edge (which happens during resize while a
+        #      still-pending redraw hasn't yet grown the canvas). We must
+        #      use the returned QImage's actual dimensions, not the
+        #      requested width/height, or the final reshape fails.
+        actual_w = r.width()
+        actual_h = r.height()
+        stride = r.bytesPerLine()
+        b.setsize(stride * actual_h)
+        raw = np.asarray(b, dtype=np.uint8).reshape(actual_h, stride)
+        arr = raw[:, : actual_w * 4].reshape(actual_h, actual_w, 4).copy()
+        # Report the bounds we actually captured (may be smaller than what
+        # the caller asked for on a resize race).
+        bounds = (bounds[0], bounds[1], actual_w, actual_h)
+        region = RegionImage(array=arr, bounds=bounds)
         return region
 
     def restore_region(self, region, bbox=None, xy=None):
