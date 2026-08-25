@@ -215,8 +215,13 @@ class MyRenderer(backend_bases.RendererBase):
             qpth = self._q_painter_path(clip_path, clip_p_transform)
             self.painter.setClipPath(qpth)
         elif clip_rect is not None:
+            # clip_rect is in matplotlib coords (y-up, origin bottom-left).
+            # The QPainter target is y-down (origin top-left), so the Qt clip
+            # rect's top-y is `self._height - clip_rect.y1`. Without this
+            # flip the clip band sits in the wrong vertical slot and markers
+            # can render outside the axes on animation.
             c_x = clip_rect.x0
-            c_y = clip_rect.y0
+            c_y = int(self._height) - clip_rect.y1
             c_width = clip_rect.width
             c_height = clip_rect.height
             self.painter.setClipRect(
