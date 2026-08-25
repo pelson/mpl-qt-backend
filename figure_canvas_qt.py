@@ -1,5 +1,10 @@
+import os
 import zlib
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import nullcontext
+
+
+import numpy as np
 
 
 from matplotlib.backend_bases import FigureCanvasBase
@@ -7,6 +12,45 @@ from matplotlib.lines import Line2D
 
 
 from renderer_qt import MyRenderer
+
+
+# --- Opt-in parallel polygon prebuild ---------------------------------------
+#
+# Set PARALLEL_PREBUILD_ENABLED = True to fan the per-line simplify+polygon-
+# build work across a worker pool before figure.draw() walks the artist tree.
+# Requires matplotlib built with the Py_cleanup_path GIL release (patch in
+# src/_path_wrapper.cpp) to see any real speedup.
+#
+# When to enable:
+#   - Few heavy lines (e.g. 4 x 60k pts, demo_large_sync case). path.cleaned
+#     dominates and scales near-linearly with workers. Big win.
+#   - Multiple figures/axes drawing simultaneously.
+#
+# When to leave off (the default):
+#   - Many short lines (e.g. 2500 x 2000 pts, demo_many_lines). Per-line
+#     Python bookkeeping in mpl (Line2D.draw, transform pipeline, get_affine)
+#     dominates over the C compute we can parallelise. Task-submission
+#     overhead + lock contention typically eats any gain.
+#
+# `PARALLEL_PREBUILD_MIN_VERTICES` gates on total dirty vertex count, not
+# line count: 4 lines x 60k pts (240k) triggers, 2500 lines x 20 pts (50k)
+# doesn't. Adjust for your workload.
+PARALLEL_PREBUILD_ENABLED = False
+PARALLEL_PREBUILD_MIN_VERTICES = 100_000
+
+# Lazily-constructed worker pool. Sized to (cpu_count - 1) so the GUI thread
+# has a core to itself.
+_PREBUILD_POOL: "ThreadPoolExecutor | None" = None
+
+
+def _get_pool():
+    global _PREBUILD_POOL
+    if _PREBUILD_POOL is None:
+        _PREBUILD_POOL = ThreadPoolExecutor(
+            max_workers=max(1, (os.cpu_count() or 2) - 1),
+            thread_name_prefix="mpl-qt-prebuild",
+        )
+    return _PREBUILD_POOL
 
 
 # --- Runtime patch of matplotlib.lines.Line2D --------------------------------
@@ -114,12 +158,70 @@ class FigureCanvas_QtRenderer(FigureCanvasBase):
         # docstring inherited
         self.renderer = self.get_renderer()
         self.renderer.clear()
+        # Optionally fan per-line polygon rebuilds across the CPU pool
+        # before the main draw walk. Off by default; see
+        # PARALLEL_PREBUILD_ENABLED for when to turn it on.
+        self._prebuild_line_polygons()
         # Acquire a lock on the shared font cache.
         with self.toolbar._wait_cursor_for_draw_cm() if self.toolbar else nullcontext():
             self.figure.draw(self.renderer)
             # A GUI class may be need to update a window using this draw, so
             # don't forget to call the superclass.
             super().draw()
+
+    def _prebuild_line_polygons(self):
+        # Fan per-line polygon rebuild across a worker pool BEFORE the
+        # main draw walk. path.cleaned releases the GIL for its C loop
+        # (matplotlib patch in src/_path_wrapper.cpp), so workers scale.
+        # Opt-in; see PARALLEL_PREBUILD_ENABLED comment for guidance.
+        if not PARALLEL_PREBUILD_ENABLED:
+            return
+        lines = self.figure.findobj(Line2D)
+        dirty = []
+        total_verts = 0
+        for line in lines:
+            if line._invalidx or line._invalidy or not hasattr(line, "_geom_hash"):
+                dirty.append(line)
+                # Cheap upper-bound estimate: len(_yorig) is O(1). Skip
+                # if the shape isn't sensible.
+                y = getattr(line, "_yorig", None)
+                if y is not None:
+                    try:
+                        total_verts += len(y)
+                    except TypeError:
+                        pass
+        if total_verts < PARALLEL_PREBUILD_MIN_VERTICES:
+            return
+        renderer = self.renderer
+        pool = _get_pool()
+
+        jobs = []
+        for line in dirty:
+            if line._invalidx or line._invalidy:
+                line.recache()
+            try:
+                m = np.asarray(line.get_transform().get_affine().get_matrix())
+            except Exception:
+                continue
+            jobs.append((line, m))
+
+        if not jobs:
+            return
+
+        # Batch lines per worker so task-submission overhead is amortised.
+        # ~4 batches per worker balances overhead against a straggler's
+        # tail latency.
+        n_workers = pool._max_workers
+        n_batches = max(1, min(n_workers * 4, len(jobs)))
+        batch_size = (len(jobs) + n_batches - 1) // n_batches
+
+        def _process_batch(sub):
+            for line, m in sub:
+                renderer.prebuild_line_polygon(line, m)
+
+        batches = [jobs[i : i + batch_size] for i in range(0, len(jobs), batch_size)]
+        futures = [pool.submit(_process_batch, b) for b in batches]
+        wait(futures)
 
     def get_renderer(self):
         w, h = self.figure.bbox.size

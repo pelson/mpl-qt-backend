@@ -3,6 +3,7 @@ import numpy as np
 
 
 import math
+import threading
 import zlib
 
 from PyQt5 import QtCore, QtGui, sip
@@ -52,6 +53,9 @@ class MyRenderer(backend_bases.RendererBase):
         # replacement (resize); the resize path pays a full redraw cost
         # by design, keeping the abstraction clean.
         self._polygon_cache = {}
+        # Lock protecting cache mutation (insert + evict). Reads are safe
+        # under the GIL without the lock.
+        self._polygon_cache_lock = threading.Lock()
         self._height = height
         self._width = width
         self.shape = (int(width), int(height))
@@ -263,10 +267,91 @@ class MyRenderer(backend_bases.RendererBase):
     _SIMPLIFY_THRESHOLD = 500
 
     def _cache_evict_if_full(self):
+        # Caller must hold self._polygon_cache_lock.
         cache = self._polygon_cache
         if len(cache) >= 20000:
             for k in list(cache)[: len(cache) // 2]:
                 del cache[k]
+
+    def prebuild_line_polygon(self, line, mpl_affine_matrix):
+        """Build the tier-2 simplified polygon for `line` at the given
+        3x3 affine matrix and insert it into the cache. Safe to call from
+        a worker thread: path.cleaned releases the GIL for its C loop
+        (matplotlib >= our patch), so multiple workers scale across
+        cores.
+        """
+        xy = line._xy
+        if xy is None or xy.size == 0:
+            return
+        h = getattr(line, "_geom_hash", None)
+        if h is None:
+            h = zlib.crc32(memoryview(xy).cast("B"))
+            line._geom_hash = h
+
+        subslice = None
+        if line._subslice and line.axes is not None:
+            try:
+                x0, x1 = line.axes.get_xbound()
+                i0 = line._x_filled.searchsorted(x0, "left")
+                i1 = line._x_filled.searchsorted(x1, "right")
+                subslice = (max(i0 - 1, 0), i1 + 1)
+            except Exception:
+                subslice = None
+
+        m = mpl_affine_matrix
+        if abs(m[0, 1]) > 1e-6 * (abs(m[0, 0]) + 1) or abs(m[1, 0]) > 1e-6 * (
+            abs(m[1, 1]) + 1
+        ):
+            return
+        sx, sy = float(m[0, 0]), float(m[1, 1])
+        if sx == 0.0 or sy == 0.0:
+            return
+        q = self._SCALE_LOG2_QUANTUM
+        bx = round(math.log2(abs(sx)) / q)
+        by = round(math.log2(abs(sy)) / q)
+        cx = math.copysign(2.0 ** (bx * q), sx)
+        cy = math.copysign(2.0 ** (by * q), sy)
+
+        base_key = (h, subslice)
+        key = ("sim", bx, by, math.copysign(1.0, sx), math.copysign(1.0, sy)) + base_key
+        if key in self._polygon_cache:
+            return
+
+        from matplotlib.path import Path
+        from matplotlib.transforms import Affine2D
+
+        if subslice is not None:
+            src_path = Path(xy[subslice[0] : subslice[1]])
+        else:
+            src_path = line._path
+
+        linear = Affine2D()
+        linear.set_matrix(
+            np.array(
+                [
+                    [cx, 0.0, 0.0],
+                    [0.0, cy, 0.0],
+                    [0.0, 0.0, 1.0],
+                ]
+            )
+        )
+        cleaned = src_path.cleaned(
+            transform=linear,
+            remove_nans=True,
+            clip=None,
+            simplify=True,
+            curves=False,
+        )
+        verts = cleaned.vertices
+        codes = cleaned.codes
+        if codes is not None and codes[-1] == cleaned.STOP:
+            verts = verts[:-1]
+        if verts.shape[0] < 2:
+            return
+        poly = _polygon_from_verts(np.ascontiguousarray(verts, dtype=np.float64))
+        with self._polygon_cache_lock:
+            self._cache_evict_if_full()
+            self._polygon_cache[key] = poly
 
     def _line_key(self, path):
         h = getattr(path, "_geom_hash", None)
@@ -286,8 +371,9 @@ class MyRenderer(backend_bases.RendererBase):
             poly = _polygon_from_verts(
                 np.ascontiguousarray(path.vertices, dtype=np.float64)
             )
-            self._cache_evict_if_full()
-            cache[key] = poly
+            with self._polygon_cache_lock:
+                self._cache_evict_if_full()
+                cache[key] = poly
         return poly
 
     # log2 bucket granularity for the simplified-cache scale key.
@@ -369,8 +455,9 @@ class MyRenderer(backend_bases.RendererBase):
             if verts.shape[0] < 2:
                 return None, None
             poly = _polygon_from_verts(np.ascontiguousarray(verts, dtype=np.float64))
-            self._cache_evict_if_full()
-            cache[key] = poly
+            with self._polygon_cache_lock:
+                self._cache_evict_if_full()
+                cache[key] = poly
         return poly, (cx, cy)
 
     def _mpl_transform_to_qt(self, transform, matrix=None):
