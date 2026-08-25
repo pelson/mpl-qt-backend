@@ -16,21 +16,24 @@ from renderer_qt import MyRenderer
 
 # --- Opt-in parallel polygon prebuild ---------------------------------------
 #
-# Set PARALLEL_PREBUILD_ENABLED = True to fan the per-line simplify+polygon-
-# build work across a worker pool before figure.draw() walks the artist tree.
-# Requires matplotlib built with the Py_cleanup_path GIL release (patch in
-# src/_path_wrapper.cpp) to see any real speedup.
+# WARNING: leaving PARALLEL_PREBUILD_ENABLED = False is the right default for
+# a stock matplotlib install. Turning it on only helps if you are running
+# against a matplotlib build with the Py_cleanup_path GIL release (a local
+# patch to src/_path_wrapper.cpp, not upstream at the time of writing).
+# Without that patch the worker threads serialise on the GIL and you gain
+# nothing, at the cost of thread-pool overhead.
 #
-# When to enable:
-#   - Few heavy lines (e.g. 4 x 60k pts, demo_large_sync case). path.cleaned
-#     dominates and scales near-linearly with workers. Big win.
-#   - Multiple figures/axes drawing simultaneously.
+# When to enable (with the patch applied):
+#   - Few heavy lines (e.g. 4 x 200k pts, demo_large case). path.cleaned
+#     dominates and scales near-linearly with workers. ~10-15% win measured.
 #
-# When to leave off (the default):
+# When to leave off:
+#   - You're on stock matplotlib. This is the common case.
 #   - Many short lines (e.g. 2500 x 2000 pts, demo_many_lines). Per-line
 #     Python bookkeeping in mpl (Line2D.draw, transform pipeline, get_affine)
-#     dominates over the C compute we can parallelise. Task-submission
-#     overhead + lock contention typically eats any gain.
+#     dominates over the C compute we could parallelise. Measured net-zero.
+#   - Marker-only workloads (linestyle='None', marker='o'). No polyline to
+#     rebuild, so the fan-out has nothing to do. Measured slight regression.
 #
 # `PARALLEL_PREBUILD_MIN_VERTICES` gates on total dirty vertex count, not
 # line count: 4 lines x 60k pts (240k) triggers, 2500 lines x 20 pts (50k)

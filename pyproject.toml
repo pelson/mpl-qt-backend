@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mpl-qt-backend"
+version = "0.1.0"
+description = "A matplotlib backend that renders directly to Qt via QPainter (no Agg)."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Phil Elson" }]
+keywords = ["matplotlib", "qt", "backend", "renderer", "qpainter"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: Matplotlib",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
+dependencies = [
+    "matplotlib>=3.8",
+    "numpy>=1.23",
+]
+
+[project.optional-dependencies]
+pyqt5 = ["PyQt5"]
+pyqt6 = ["PyQt6"]
+
+[project.urls]
+Homepage = "https://github.com/pelson/mpl-qt-backend"
+Issues = "https://github.com/pelson/mpl-qt-backend/issues"
+
+[tool.setuptools]
+# Flat top-level modules — matplotlib.use("module://backend_qtqt") resolves
+# to the installed backend_qtqt module directly.
+py-modules = ["backend_qtqt", "figure_canvas_qt", "renderer_qt"]

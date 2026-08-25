@@ -1,0 +1,14 @@
+# Local-only working notes and diagnostics — not part of the distribution.
+TODO.md
+CLAUDE.md
+.internal-benchmarks/
+foo.py
+foo.npy
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
